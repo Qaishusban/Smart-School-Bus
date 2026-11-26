@@ -22,6 +22,16 @@
       "environment": "production",
       "distribution": "store",
       "autoIncrement": true
+    },
+    "simulator": {
+      "distribution": "internal",
+      "environment": "preview",
+      "developmentClient": false,
+      "autoIncrement": false,
+      "ios": {
+        "simulator": true,
+        "buildConfiguration": "Release"
+      }
     }
   },
   "submit": {
