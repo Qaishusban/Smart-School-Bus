@@ -18,7 +18,19 @@
         "ITSAppUsesNonExemptEncryption": false,
         "NSLocationWhenInUseUsageDescription": "We use your location to show the school bus route and nearby stops.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "We use location services to support school bus tracking features.",
-        "NSUserNotificationUsageDescription": "We use notifications to alert parents about bus trip updates."
+        "NSUserNotificationUsageDescription": "We use notifications to alert parents about bus trip updates.",
+        "UISupportedInterfaceOrientations": [
+          "UIInterfaceOrientationPortrait",
+          "UIInterfaceOrientationPortraitUpsideDown",
+          "UIInterfaceOrientationLandscapeLeft",
+          "UIInterfaceOrientationLandscapeRight"
+        ],
+        "UISupportedInterfaceOrientations~ipad": [
+          "UIInterfaceOrientationPortrait",
+          "UIInterfaceOrientationPortraitUpsideDown",
+          "UIInterfaceOrientationLandscapeLeft",
+          "UIInterfaceOrientationLandscapeRight"
+        ]
       }
     },
     "android": {
