@@ -132,6 +132,7 @@ export default function RootNavigator() {
       ref={
         navigationRef
       }
+      onStateChange={flushPendingNotificationNavigation}
       onReady={() => {
         flushPendingNotificationNavigation();
       }}

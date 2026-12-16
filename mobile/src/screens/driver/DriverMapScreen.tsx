@@ -1,3 +1,4 @@
+import {ammanMode} from '../../services/roundSession';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import React, {
   useCallback,
@@ -73,8 +74,7 @@ import {
   getActiveTripInfo,
   getDriverRouteStudents,
   notifyStudentEta,
-  notifyTripEndedParents,
-  notifyTripStartedParents,
+
   setDriverStudentStatus,
   startDriverTrip,
   writeDriverLocation,
@@ -443,20 +443,7 @@ function zoomForDistance(
   return 16.3;
 }
 
-function automaticTripMode(
-  date:
-    Date = new Date()
-): DriverTripMode {
-  /*
-   * 00:00 -> 11:59 = morning / to school
-   * 12:00 -> 23:59 = evening / to home
-   */
-  return (
-    date.getHours() < 12
-      ? 'to_school'
-      : 'to_home'
-  );
-}
+const automaticTripMode=ammanMode;
 
 function navigationCenterAhead(
   location:
@@ -758,14 +745,14 @@ export default function DriverMapScreen({
     null;
 
   const busId =
-    params.busId ??
     dashboard?.bus?.id ??
+    params.busId ??
     user?.bus_id ??
     null;
 
   const routeId =
-    params.routeId ??
     dashboard?.route?.id ??
+    params.routeId ??
     null;
 
   const schoolId =
@@ -896,14 +883,14 @@ export default function DriverMapScreen({
           );
 
           const resolvedBusId =
-            params.busId ??
             result?.bus?.id ??
+            params.busId ??
             user?.bus_id ??
             null;
 
           const resolvedRouteId =
-            params.routeId ??
             result?.route?.id ??
+            params.routeId ??
             null;
 
           const info =
@@ -912,6 +899,7 @@ export default function DriverMapScreen({
               resolvedBusId
             );
 
+          if (info.active) setStudents([]);
           setTripActive(
             info.active
           );
@@ -1886,22 +1874,20 @@ export default function DriverMapScreen({
         event?.created_at ??
         new Date().toISOString();
 
-      const rows =
-        await loadStudents(
-          routeId,
-          currentMode,
-          startedAt
+      setStudents([]);
+      setTripActive(true);
+      const actualMode=event?.round_direction??currentMode;
+      setTripMode(actualMode);
+      try {
+        await loadStudents(routeId, actualMode, startedAt);
+      } catch {
+        Alert.alert(
+          isRTL ? 'بدأت الرحلة' : 'Trip started',
+          isRTL ? 'تعذّر تحميل قائمة الطلاب. أعد المحاولة لاستعادة الجولة الحالية.' : 'Could not load students. Retry to restore the active round.',
+          [{text: isRTL ? 'إعادة المحاولة' : 'Retry', onPress: () => { void load(); }}]
         );
-
-      await notifyTripStartedParents(
-        startContext,
-        rows
-      );
-
-      setTripActive(
-        true
-      );
-
+        return;
+      }
       animateSheet(
         false
       );
@@ -1911,14 +1897,9 @@ export default function DriverMapScreen({
           ? 'تم بدء الرحلة'
           : 'Trip Started',
 
-        currentMode ===
-        'to_school'
-          ? isRTL
-            ? 'بدأت الجولة الصباحية وتم إرسال إشعار للأهالي.'
-            : 'Morning trip started and parents were notified.'
-          : isRTL
-          ? 'بدأت الجولة المسائية وتم إرسال إشعار للأهالي.'
-          : 'Evening trip started and parents were notified.'
+        actualMode === 'to_school'
+          ? (isRTL ? 'بدأت الجولة الصباحية.' : 'Morning trip started.')
+          : (isRTL ? 'بدأت جولة العودة.' : 'Return trip started.')
       );
     } catch (error: any) {
       Alert.alert(
@@ -1998,18 +1979,6 @@ export default function DriverMapScreen({
         context,
         location
       );
-
-      try {
-        await notifyTripEndedParents(
-          context,
-          students
-        );
-      } catch (notificationError) {
-        console.log(
-          'Trip end notifications:',
-          notificationError
-        );
-      }
 
       stopTracking();
 

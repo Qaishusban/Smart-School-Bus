@@ -1,3 +1,4 @@
+import {readPreferences,writePreferences} from './liveSession';
 import { supabase } from '../lib/supabase';
 
 export type AnyRow = Record<string, any>;
@@ -572,13 +573,7 @@ export async function getTeacherNotificationPreferences(args: {
   teacherId: string;
   schoolId?: string | null;
 }) {
-  const { data, error } = await supabase.rpc(
-    'teacher_get_notification_preferences',
-    { p_teacher_id: args.teacherId }
-  );
-
-  if (error) throw error;
-  return Array.isArray(data) ? data[0] ?? null : data ?? null;
+  return readPreferences('teacher',args.teacherId);
 }
 
 export async function saveTeacherNotificationPreferences(args: {
@@ -586,24 +581,5 @@ export async function saveTeacherNotificationPreferences(args: {
   schoolId?: string | null;
   values: Record<string, boolean>;
 }) {
-  const { data, error } = await supabase.rpc(
-    'teacher_save_notification_preferences',
-    {
-      p_teacher_id: args.teacherId,
-      p_push_enabled: args.values.push_enabled ?? true,
-      p_mute_all: args.values.mute_all ?? false,
-      p_driver_updates: args.values.driver_updates ?? true,
-      p_bus_incidents: args.values.bus_incidents ?? true,
-      p_attendance_changes: args.values.attendance_changes ?? true,
-      p_school_announcements: args.values.school_announcements ?? true,
-    }
-  );
-
-  if (error) throw error;
-
-  if ((data as any)?.ok === false) {
-    throw new Error((data as any)?.error ?? 'notification_preferences_failed');
-  }
-
-  return data;
+  return writePreferences('teacher',args.teacherId,args.values);
 }

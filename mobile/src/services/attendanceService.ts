@@ -1,3 +1,4 @@
+import {ammanMode,restore,roster} from './roundSession';
 import { supabase } from '../lib/supabase';
 import { getActiveParentAbsences } from './parentRequestService';
 
@@ -69,7 +70,7 @@ export function normalizeDriverAttendanceStatus(
 }
 
 export function getAutomaticDriverTripMode(date: Date = new Date()): DriverStudentsTripMode {
-  return date.getHours() < 12 ? 'to_school' : 'to_home';
+  return ammanMode(date);
 }
 
 export function getCurrentDriverPeriodRange(date: Date = new Date()) {
@@ -163,6 +164,11 @@ export async function getDriverRouteStudentsSnapshot(args: {
   const { routeId, busId } = args;
   if (!routeId) return [];
 
+  const active=await restore(undefined,busId,routeId);
+  if(active.active)return roster(active,[]).map(row=>{
+    const status=normalizeDriverAttendanceStatus(row.latest_status);
+    return {...row,pickup_time:null,dropoff_time:null,latest_attendance:status?{status,created_at:row.latest_status_at}:null,normalized_status:status,instruction:null,is_excused:row.is_excluded,parent:null,category:resolveCategory(status,row.is_excluded)};
+  });
   const mode = args.mode ?? getAutomaticDriverTripMode(args.now);
   const now = args.now ?? new Date();
   const range = getCurrentDriverPeriodRange(now);

@@ -114,14 +114,13 @@ export function openRoleNotifications(
     return;
   }
 
-  console.log(
-    '[navigation] opening notification:',
-    {
-      role,
-      notificationId:
-        id,
-    }
-  );
+  const names=navigationRef.getRootState()?.routeNames ?? [];
+  const target=role[0].toUpperCase()+role.slice(1)+'Tabs';
+  if(!names.includes(target)){
+    if(names.includes('RoleSelection'))pendingNotification={role,notificationId:id};
+    return;
+  }
+  pendingNotification=null;
 
   /*
    * Parent

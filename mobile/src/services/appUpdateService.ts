@@ -1,3 +1,4 @@
+import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
@@ -81,10 +82,12 @@ function isReleaseRow(value: unknown): value is ReleaseRow {
 }
 
 function getCurrentVersion(): string {
-  return Constants.expoConfig?.version ?? '1.0.0';
+  return Application.nativeApplicationVersion ?? Constants.expoConfig?.version ?? '1.0.0';
 }
 
 function getCurrentBuild(): number {
+  const native=Number(Application.nativeBuildVersion);
+  if(Number.isSafeInteger(native)&&native>0)return native;
   if (Platform.OS === 'android') {
     const value =
       Constants.expoConfig?.android?.versionCode;

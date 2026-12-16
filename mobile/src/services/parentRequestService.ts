@@ -1,3 +1,4 @@
+import {pinFor} from './liveSession';
 import { supabase } from '../lib/supabase';
 
 export type AnyRow = Record<string, any>;
@@ -146,24 +147,27 @@ export async function getParentRequests(
     return [];
   }
 
-  const { data, error } = await supabase
-    .from('parent_requests')
-    .select('*')
-    .eq('parent_id', parentId)
-    .order('created_at', {
-      ascending: false,
-    });
+  const {data,error}=await supabase.rpc('parent_list_requests_v2',{p_token:pinFor('parent',parentId)});
+  if(error)throw error;
+  if(!data?.ok||data.parent_id!==parentId||!Array.isArray(data.requests))throw Error('request_list_failed');
+  return data.requests;
+}
 
-  if (error) {
-    console.log(
-      '[parent_requests] load error:',
-      error
-    );
-
-    throw error;
-  }
-
-  return data ?? [];
+async function submitAbsence(payload:ParentRequestPayload|ParentRequestUpdatePayload) {
+  const edit='requestId' in payload;
+  const {data,error}=await supabase.rpc(edit?'parent_update_request_v2':'parent_create_request_v2',{
+    p_token:pinFor('parent',payload.parentId),
+    ...(edit?{p_request_id:payload.requestId}:{p_student_id:payload.studentId}),
+    p_request_type:payload.requestType,
+    p_date_from:payload.dateFrom,
+    p_date_to:payload.dateTo,
+    p_trip_period:payload.tripPeriod,
+    p_trip_direction:payload.tripPeriod==='morning'?'to_school':payload.tripPeriod==='afternoon'?'to_home':'both',
+    p_notes:payload.notes?.trim()||null
+  });
+  if(error)throw error;
+  if(!data?.ok||!data.request)throw Error(data?.error||'request_failed');
+  return data.request;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -424,6 +428,9 @@ export async function createParentRequest(
   if (payload.dateTo < payload.dateFrom) {
     throw new Error('invalid_date_range');
   }
+  if(payload.requestType==='absence'||payload.requestType==='no_bus'){
+    return submitAbsence(payload);
+  }
 
   const context =
     await resolveRequestTransportContext(
@@ -530,6 +537,9 @@ export async function updateParentRequest(
 
   if (payload.dateTo < payload.dateFrom) {
     throw new Error('invalid_date_range');
+  }
+  if(payload.requestType==='absence'||payload.requestType==='no_bus'){
+    return submitAbsence(payload);
   }
 
   const { data, error } =

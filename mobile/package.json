@@ -4,7 +4,7 @@
   "description": "",
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test tests/*.test.cjs",
     "android": "expo run:android",
     "ios": "expo run:ios"
   },
@@ -21,7 +21,9 @@
     "@react-navigation/native-stack": "^7.18.10",
     "@supabase/supabase-js": "^2.109.0",
     "expo": "~54.0.0",
+    "expo-application": "~7.0.8",
     "expo-constants": "~18.0.14",
+    "expo-crypto": "~15.0.9",
     "expo-dev-client": "~6.0.21",
     "expo-device": "~8.0.10",
     "expo-document-picker": "~14.0.8",

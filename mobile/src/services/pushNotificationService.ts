@@ -1,3 +1,5 @@
+import * as Crypto from 'expo-crypto';
+import {pinFor} from './liveSession';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
@@ -22,7 +24,7 @@ const PUSH_TOKEN_KEY =
   'smart_school_bus_expo_push_token_v2';
 
 const PUSH_DEVICE_ID_KEY =
-  'smart_school_bus_push_device_id_v2';
+  'smart_school_bus_installation_v3';
 
 let presentationConfigured =
   false;
@@ -205,98 +207,31 @@ function appVersion() {
   );
 }
 
-function identityName(
-  user: PushIdentity
-) {
-  return (
-    user.full_name ??
-    user.raw?.full_name ??
-    user.raw?.name ??
-    user.username ??
-    user.raw?.username ??
-    null
-  );
+type Installation = {p_device_id:string; p_device_secret:string};
+let installation:Promise<Installation>|undefined;
+let generation=0;
+let queue=Promise.resolve();
+function enqueue<T>(work:()=>Promise<T>) {
+  const result=queue.then(work);
+  queue=result.then(()=>undefined,()=>undefined);
+  return result;
 }
-
-function identitySchoolId(
-  user: PushIdentity
-) {
-  return uuidOrNull(
-    user.school_id ??
-    user.raw?.school_id
-  );
-}
-
-function identityRouteId(
-  user: PushIdentity
-) {
-  return uuidOrNull(
-    user.route_id ??
-    user.raw?.route_id
-  );
-}
-
-function identityBusId(
-  user: PushIdentity
-) {
-  return uuidOrNull(
-    user.bus_id ??
-    user.raw?.bus_id
-  );
-}
-
-function identityAuthUserId(
-  user: PushIdentity,
-  role: SupportedPushRole
-) {
-  /*
-   * Admin profile.id هو auth.uid عندك.
-   * PIN users غالبًا user_id عندهم منفصل، لذلك نستخدم
-   * auth_user_id فقط إن كان موجودًا فعلًا.
-   */
-
-  if (
-    role === 'admin' &&
-    isUuid(user.id)
-  ) {
-    return user.id;
+async function loadInstallation():Promise<Installation>{
+  const raw=await SecureStore.getItemAsync(PUSH_DEVICE_ID_KEY);
+  if(raw){
+    const saved=JSON.parse(raw);
+    if(!/^sb2_[a-f0-9]{32}$/.test(saved.p_device_id)||!/^[a-f0-9]{64}$/.test(saved.p_device_secret))throw Error('DEVICE_INVALID');
+    return saved;
   }
-
-  return uuidOrNull(
-    user.raw?.auth_user_id
-  );
-}
-
-async function getOrCreateDeviceId() {
-  const current =
-    await SecureStore.getItemAsync(
-      PUSH_DEVICE_ID_KEY
-    );
-
-  if (current) {
-    return current;
-  }
-
-  const created =
-    [
-      Platform.OS,
-      Date.now(),
-      Math.random()
-        .toString(36)
-        .slice(2, 12),
-    ].join('-');
-
-  await SecureStore.setItemAsync(
-    PUSH_DEVICE_ID_KEY,
-    created
-  );
-
+  const bytes=await Crypto.getRandomBytesAsync(48);
+  const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  const created={p_device_id:'sb2_'+hex.slice(0,32),p_device_secret:hex.slice(32)};
+  await SecureStore.setItemAsync(PUSH_DEVICE_ID_KEY,JSON.stringify(created));
   return created;
 }
-
-/* -------------------------------------------------------------------------- */
-/* Notification presentation                                                  */
-/* -------------------------------------------------------------------------- */
+function device(){
+  return installation??=loadInstallation().catch(error=>{installation=undefined;throw error});
+}
 
 export function configurePushNotificationPresentation() {
   if (
@@ -330,250 +265,25 @@ export function configurePushNotificationPresentation() {
 /* Unified token registration                                                 */
 /* -------------------------------------------------------------------------- */
 
-async function saveUnifiedPushToken(
-  user: PushIdentity,
-  expoToken: string
-) {
-  const role =
-    normalizeRole(
-      user.role
-    );
-
-  const linkedId =
-    uuidOrNull(
-      user.id
-    );
-
-  if (
-    !role ||
-    !linkedId
-  ) {
-    throw new Error(
-      `Invalid push identity. role=${String(
-        user.role
-      )} id=${String(
-        user.id
-      )}`
-    );
-  }
-
-  const deviceId =
-    await getOrCreateDeviceId();
-
-  const args = {
-    p_user_id:
-      identityAuthUserId(
-        user,
-        role
-      ),
-
-    p_linked_id:
-      linkedId,
-
-    p_user_role:
-      role,
-
-    p_user_name:
-      identityName(
-        user
-      ),
-
-    p_school_id:
-      identitySchoolId(
-        user
-      ),
-
-    p_route_id:
-      identityRouteId(
-        user
-      ),
-
-    p_bus_id:
-      identityBusId(
-        user
-      ),
-
-    p_expo_push_token:
-      expoToken,
-
-    p_native_push_token:
-      null,
-
-    p_device_id:
-      deviceId,
-
-    p_platform:
-      Platform.OS,
-
-    p_app_version:
-      appVersion(),
-  };
-
-  console.log(
-    '[push] saving unified token:',
-    {
-      role,
-      linkedId,
-      schoolId:
-        args.p_school_id,
-      routeId:
-        args.p_route_id,
-      busId:
-        args.p_bus_id,
-      platform:
-        args.p_platform,
-    }
-  );
-
-  const {
-    data,
-    error,
-  } =
-    await supabase.rpc(
-      'upsert_push_token',
-      args
-    );
-
-  if (error) {
-    console.log(
-      '[push] upsert_push_token ERROR:',
-      {
-        message:
-          error.message,
-
-        details:
-          error.details,
-
-        hint:
-          error.hint,
-
-        code:
-          error.code,
-
-        role,
-
-        linkedId,
-      }
-    );
-
-    throw error;
-  }
-
-  const result =
-    data as
-      | Record<
-          string,
-          any
-        >
-      | null;
-
-  if (
-    result?.ok === false
-  ) {
-    throw new Error(
-      String(
-        result.error ??
-        'Push token save failed.'
-      )
-    );
-  }
-
-  console.log(
-    '[push] unified token saved:',
-    result
-  );
-
-  /*
-   * Compatibility مع النظام القديم.
-   * drivers ما زالت Edge Function تستخدمه كـ fallback.
-   */
-  if (
-    role === 'driver'
-  ) {
-    const {
-      error:
-        driverError,
-    } =
-      await supabase
-        .from('drivers')
-        .update({
-          expo_push_token:
-            expoToken,
-
-          push_enabled:
-            true,
-
-          push_updated_at:
-            new Date()
-              .toISOString(),
-        })
-        .eq(
-          'id',
-          linkedId
-        );
-
-    if (
-      driverError
-    ) {
-      console.log(
-        '[push] drivers compatibility:',
-        driverError.message
-      );
-    }
-  }
-
-  /*
-   * parents عندك يحتوي expo_push_token بالفعل.
-   */
-  if (
-    role === 'parent'
-  ) {
-    const {
-      error:
-        parentError,
-    } =
-      await supabase
-        .from('parents')
-        .update({
-          expo_push_token:
-            expoToken,
-        })
-        .eq(
-          'id',
-          linkedId
-        );
-
-    if (
-      parentError
-    ) {
-      console.log(
-        '[push] parents compatibility:',
-        parentError.message
-      );
-    }
-  }
-
-  /*
-   * teachers لا يوجد عنده expo_push_token في schema الحالية،
-   * لذلك يعتمد على user_push_tokens فقط.
-   *
-   * Admin كذلك يعتمد على user_push_tokens.
-   */
-
-  return {
-    role,
-    linkedId,
-    result,
-  };
+async function saveUnifiedPushToken(user:PushIdentity,expoToken:string,attempt:number){
+  const role=normalizeRole(user.role);
+  const linkedId=uuidOrNull(user.id);
+  if(!role||!linkedId||generation!==attempt)throw Error('SESSION_CHANGED');
+  const args={...await device(),p_token:role==='admin'?null:pinFor(role,linkedId)};
+  const enrolled=await supabase.rpc('enroll_push_device_v1',args);
+  if(enrolled.error||!enrolled.data?.ok||generation!==attempt)throw Error('ENROLLMENT_FAILED');
+  const res=await supabase.rpc('register_push_device_v2',{
+    ...args,p_expo_push_token:expoToken,p_platform:Platform.OS,p_app_version:appVersion()
+  });
+  if(res.error||!res.data?.ok||generation!==attempt)throw Error('REGISTRATION_FAILED');
+  await SecureStore.setItemAsync(PUSH_TOKEN_KEY,expoToken);
+  return {role,linkedId};
 }
-
-/* -------------------------------------------------------------------------- */
-/* Register                                                                   */
-/* -------------------------------------------------------------------------- */
 
 export async function registerForPushNotifications(
   user?: PushIdentity | null
 ): Promise<PushRegistrationResult> {
+  const attempt=++generation;
   configurePushNotificationPresentation();
 
   try {
@@ -618,39 +328,6 @@ export async function registerForPushNotifications(
     uuidOrNull(
       user.id
     );
-
-  console.log(
-    '[push] current user:',
-    {
-      id:
-        user.id,
-
-      role:
-        user.role,
-
-      normalizedRole:
-        role,
-
-      school_id:
-        user.school_id ??
-        user.raw?.school_id ??
-        null,
-
-      route_id:
-        user.route_id ??
-        user.raw?.route_id ??
-        null,
-
-      bus_id:
-        user.bus_id ??
-        user.raw?.bus_id ??
-        null,
-
-      auth_user_id:
-        user.raw?.auth_user_id ??
-        null,
-    }
-  );
 
   if (
     !role ||
@@ -762,33 +439,7 @@ export async function registerForPushNotifications(
     const token =
       response.data;
 
-    await SecureStore
-      .setItemAsync(
-        PUSH_TOKEN_KEY,
-        token
-      );
-
-    const saved =
-      await saveUnifiedPushToken(
-        user,
-        token
-      );
-
-    console.log(
-      '[push] Expo token ready:',
-      token
-    );
-
-    console.log(
-      '[push] registration complete:',
-      {
-        role:
-          saved.role,
-
-        linkedId:
-          saved.linkedId,
-      }
-    );
+    const saved=await enqueue(()=>saveUnifiedPushToken(user,token,attempt));
 
     return {
       token,
@@ -808,19 +459,7 @@ export async function registerForPushNotifications(
   } catch (
     error: any
   ) {
-    console.log(
-      '[push] registration FAILED:',
-      {
-        message:
-          error?.message ??
-          String(error),
-
-        role,
-
-        linkedId,
-      }
-    );
-
+    console.warn('[push] registration failed');
     return {
       token:
         null,
@@ -858,10 +497,15 @@ function pushData(
   );
 }
 
+let lastTap:string|undefined;
 function handleNotificationResponse(
   response:
     Notifications.NotificationResponse
 ) {
+  const key=response.notification.request.identifier;
+  if(key && key===lastTap)return;
+  lastTap=key;
+  void Notifications.clearLastNotificationResponseAsync().catch(()=>undefined);
   const data =
     pushData(
       response
@@ -922,8 +566,7 @@ function handleNotificationResponse(
     !resolvedRole
   ) {
     console.log(
-      '[push] notification tap has no role:',
-      data
+      '[push] notification tap has no role'
     );
 
     return;
@@ -979,77 +622,19 @@ export async function openLastNotificationResponseIfAny() {
 /* Logout                                                                     */
 /* -------------------------------------------------------------------------- */
 
-export async function deactivatePushForUser(
-  user?: PushIdentity | null
-) {
-  if (
-    !user?.id
-  ) {
-    return;
-  }
-
-  const role =
-    normalizeRole(
-      user.role
-    );
-
-  const linkedId =
-    uuidOrNull(
-      user.id
-    );
-
-  if (
-    !role ||
-    !linkedId
-  ) {
-    return;
-  }
-
-  const deviceId =
-    await SecureStore
-      .getItemAsync(
-        PUSH_DEVICE_ID_KEY
-      );
-
-  const {
-    data,
-    error,
-  } =
-    await supabase.rpc(
-      'deactivate_push_token',
-      {
-        p_user_role:
-          role,
-
-        p_linked_id:
-          linkedId,
-
-        p_device_id:
-          deviceId ??
-          null,
-      }
-    );
-
-  if (
-    error
-  ) {
-    console.log(
-      '[push] deactivate error:',
-      error
-    );
-
-    return;
-  }
-
-  console.log(
-    '[push] token deactivated:',
-    data
-  );
+export async function deactivatePushForUser(user?:PushIdentity|null,token:string|null=null){
+  ++generation;
+  await enqueue(async()=>{
+    try{
+      if(!user || (!token && normalizeRole(user.role)!=='admin'))return;
+      if(!await SecureStore.getItemAsync(PUSH_DEVICE_ID_KEY))return;
+      const res=await supabase.rpc('unregister_push_device_v2',{...await device(),p_token:token});
+      if(res.error||!res.data?.ok)throw Error('UNREGISTER_FAILED');
+    }finally{
+      await SecureStore.deleteItemAsync(PUSH_TOKEN_KEY);
+    }
+  });
 }
-
-/* -------------------------------------------------------------------------- */
-/* Saved token                                                                */
-/* -------------------------------------------------------------------------- */
 
 export async function getSavedExpoPushToken() {
   return SecureStore

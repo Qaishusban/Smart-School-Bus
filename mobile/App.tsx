@@ -53,7 +53,7 @@ function PushBootstrap() {
         user.raw && typeof user.raw === 'object'
           ? (user.raw as Record<string, any>)
           : null,
-    });
+    }).catch(()=>console.warn('[push] notification setup unavailable'));
   }, [user]);
 
   return null;

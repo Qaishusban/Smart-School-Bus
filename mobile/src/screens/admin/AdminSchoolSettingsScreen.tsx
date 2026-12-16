@@ -1,3 +1,4 @@
+import {readPreferences,writePreferences} from '../../services/liveSession';
 import React, {
   useCallback,
   useEffect,
@@ -180,12 +181,7 @@ export default function AdminSchoolSettingsScreen() {
               .order('start_date', { ascending: false })
           : Promise.resolve({ data: [], error: null } as any),
 
-        supabase
-          .from('notification_preferences')
-          .select('*')
-          .eq('user_id', user.id)
-          .eq('user_role', 'admin')
-          .maybeSingle(),
+        readPreferences('admin',user.id).then(data=>({data,error:null})).catch(error=>({data:null,error})),
       ]);
 
       if (schoolResult.error) {
@@ -384,35 +380,10 @@ export default function AdminSchoolSettingsScreen() {
     setSavingPrefs(true);
 
     try {
-      if (prefsRow?.id) {
-        const { data, error } = await supabase
-          .from('notification_preferences')
-          .update({
-            ...nextPrefs,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', prefsRow.id)
-          .select('*')
-          .limit(1);
-
-        if (error) throw error;
-        setPrefsRow((data ?? [])[0] ?? prefsRow);
-      } else {
-        const { data, error } = await supabase
-          .from('notification_preferences')
-          .insert({
-            user_id: user.id,
-            user_role: 'admin',
-            school_id: schoolId,
-            ...nextPrefs,
-          })
-          .select('*')
-          .limit(1);
-
-        if (error) throw error;
-        setPrefsRow((data ?? [])[0] ?? null);
-      }
+      const saved=await writePreferences('admin',user.id,nextPrefs);
+      setPrefsRow(saved.preferences);
     } catch (error: any) {
+      setPrefs(prefs);
       Alert.alert(
         isRTL ? 'تعذر حفظ الإشعارات' : 'Unable to Save Notifications',
         error?.message ?? String(error)

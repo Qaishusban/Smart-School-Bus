@@ -1,3 +1,4 @@
+import {beginRound,finishRound,roundAction,driverRpc,restore,roster} from './roundSession';
 import { supabase } from '../lib/supabase';
 
 import {
@@ -319,62 +320,8 @@ export async function getActiveTripInfo(
   driverId: string,
   busId?: string | null
 ) {
-  const latest =
-    await getLatestTripEvent(
-      driverId,
-      busId
-    );
-
-  if (!latest) {
-    return {
-      active: false,
-      event: null,
-      mode:
-        null as
-          DriverTripMode |
-          null,
-      startedAt:
-        null as
-          string |
-          null,
-    };
-  }
-
-  const type =
-    normalize(
-      latest.type
-    );
-
-  const active =
-    [
-      'trip_started',
-      'trip_start',
-      'started',
-      'start',
-    ].includes(
-      type
-    );
-
-  return {
-    active,
-
-    event:
-      latest,
-
-    mode:
-      active
-        ? tripModeFromEvent(
-            latest
-          )
-        : null,
-
-    startedAt:
-      active
-        ? latest
-            .created_at ??
-          null
-        : null,
-  };
+  const r=await restore(driverId,busId);
+  return {active:!!r.active,event:r.trip?.event??null,mode:r.trip?.trip_mode??null,startedAt:r.trip?.started_at??null};
 }
 
 export async function isDriverTripActive(
@@ -394,70 +341,8 @@ export async function isDriverTripActive(
 /* Start trip                                                                 */
 /* -------------------------------------------------------------------------- */
 
-export async function startDriverTrip(
-  context: DriverTripContext,
-  position?:
-    DriverTripPosition |
-    null
-) {
-  const info =
-    await getActiveTripInfo(
-      context.driverId,
-      context.busId
-    );
-
-  /*
-   * Prevent duplicate start events.
-   */
-  if (info.active) {
-    return info.event;
-  }
-
-  return createTripEvent(
-    context,
-    'trip_started',
-    position
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/* End trip                                                                   */
-/* -------------------------------------------------------------------------- */
-
-export async function endDriverTrip(
-  context: DriverTripContext,
-  position?:
-    DriverTripPosition |
-    null
-) {
-  /*
-   * Read the latest event again before ending.
-   *
-   * This prevents duplicate trip_ended rows when:
-   * - auto end fires
-   * - GPS fires again
-   * - user presses End Trip at the same time
-   */
-  const info =
-    await getActiveTripInfo(
-      context.driverId,
-      context.busId
-    );
-
-  if (!info.active) {
-    return info.event;
-  }
-
-  return createTripEvent(
-    context,
-    'trip_ended',
-    position
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/* Live location                                                              */
-/* -------------------------------------------------------------------------- */
+export const startDriverTrip=beginRound;
+export const endDriverTrip=finishRound;
 
 export async function updateBusLiveLocation(
   busId: string,
@@ -617,22 +502,8 @@ export async function writeDriverLocation(
   position:
     DriverTripPosition
 ) {
-  await Promise.all([
-    updateBusLiveLocation(
-      context.busId,
-      position
-    ),
-
-    insertTrackingPoint(
-      context,
-      position
-    ),
-  ]);
+  await driverRpc('driver_write_location_v1',{p_bus_id:context.busId,p_lat:position.latitude,p_lng:position.longitude,p_heading:position.heading??null},context.driverId);
 }
-
-/* -------------------------------------------------------------------------- */
-/* Parent instruction / exclusion                                             */
-/* -------------------------------------------------------------------------- */
 
 function excludedForMode(
   status: unknown,
@@ -699,7 +570,13 @@ function excludedForMode(
 /* Route students                                                             */
 /* -------------------------------------------------------------------------- */
 
-export async function getDriverRouteStudents(
+export async function getDriverRouteStudents(routeId:string,options?:{tripMode?:DriverTripMode;attendanceSince?:string|null;busId?:string|null}){
+  const r=await restore(undefined,options?.busId,routeId);
+  const old=await legacyStudents(routeId,options).catch(err=>{if(!r.active)throw err;return []});
+  return roster(r,old);
+}
+
+async function legacyStudents(
   routeId: string,
   options?: {
     tripMode?:
@@ -1828,36 +1705,8 @@ export async function notifyStudentEta(
     return null;
   }
 
-  return sendTargetedStudentNotification(
-    context,
-    {
-      studentId:
-        item.student_id,
-
-      parentId:
-        item.parent_id,
-
-      type,
-
-      studentName:
-        item.student
-          ?.full_name ??
-        item.student
-          ?.name ??
-        null,
-
-      etaMinutes:
-        minutes,
-
-      dedupe:
-        true,
-    }
-  );
+  return roundAction(context,'driver_notify_round_eta_v2',{p_student_id:item.student_id,p_eta_minutes:minutes});
 }
-
-/* -------------------------------------------------------------------------- */
-/* Student status                                                             */
-/* -------------------------------------------------------------------------- */
 
 export async function setDriverStudentStatus(
   context:
@@ -1879,117 +1728,9 @@ export async function setDriverStudentStatus(
       string | null;
   }
 ) {
-  const {
-    studentId,
-    status,
-    busNumber,
-    studentName,
-    parentId,
-  } = args;
-
-  /*
-   * Canonical states:
-   *
-   * arrived
-   * boarded
-   * absent
-   * delivered
-   */
-
-  const {
-    data:
-      attendance,
-    error,
-  } =
-    await supabase
-      .from(
-        'bus_attendance'
-      )
-      .insert({
-        student_id:
-          studentId,
-
-        driver_id:
-          context.driverId,
-
-        bus_id:
-          context.busId,
-
-        bus_number:
-          busNumber ??
-          null,
-
-        status,
-      })
-      .select('*')
-      .single();
-
-  if (error) {
-    console.log(
-      '[driverTrip] attendance status error:',
-      {
-        code:
-          error.code,
-
-        message:
-          error.message,
-
-        details:
-          error.details,
-
-        hint:
-          error.hint,
-
-        requestedStatus:
-          status,
-      }
-    );
-
-    throw error;
-  }
-
-  const notificationType =
-    status ===
-      'boarded'
-      ? 'picked_up'
-      : status;
-
-  try {
-    await sendTargetedStudentNotification(
-      context,
-      {
-        studentId,
-
-        parentId,
-
-        type:
-          notificationType,
-
-        studentName,
-
-        dedupe:
-          false,
-      }
-    );
-  } catch (
-    notificationError
-  ) {
-    /*
-     * Attendance must remain saved even if
-     * push/in-app notification fails.
-     */
-    console.log(
-      '[driverTrip] attendance saved; notification failed:',
-      notificationError
-    );
-  }
-
-  return attendance;
+  const result=await roundAction(context,'driver_record_attendance_v2',{p_student_id:args.studentId,p_status:args.status});
+  return result.attendance;
 }
-
-/* -------------------------------------------------------------------------- */
-/* Trip completion helpers                                                    */
-/* -------------------------------------------------------------------------- */
 
 export function isMorningStudentComplete(
   item:

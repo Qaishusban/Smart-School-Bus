@@ -24,7 +24,7 @@ import {
 
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as SecureStore from 'expo-secure-store';
+import {pinFor,readPreferences,writePreferences} from '../../services/liveSession';
 
 import { useAuth } from '../../hooks/useAuth';
 import { useLanguage } from '../../i18n/LanguageContext';
@@ -117,40 +117,6 @@ function maskPhone(value?: string | null) {
 }
 
 
-const SESSION_STORAGE_KEY = 'smart_school_bus_session_v1';
-
-async function getCurrentPinSessionToken(): Promise<string> {
-  const raw = await SecureStore.getItemAsync(SESSION_STORAGE_KEY);
-
-  if (!raw) {
-    throw new Error('SESSION_NOT_FOUND');
-  }
-
-  let parsed: any = null;
-
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new Error('SESSION_INVALID');
-  }
-
-  // Support the recovered session formats without coupling this screen
-  // to a single historical shape.
-  const token =
-    parsed?.token ??
-    parsed?.sessionToken ??
-    parsed?.session_token ??
-    parsed?.pinToken ??
-    parsed?.pin_token ??
-    parsed?.session?.token ??
-    null;
-
-  if (!token) {
-    throw new Error('SESSION_TOKEN_NOT_FOUND');
-  }
-
-  return String(token);
-}
 
 type StableInputProps = {
   label: string;
@@ -320,11 +286,7 @@ export default function ParentSettingsScreen() {
               .maybeSingle()
           : Promise.resolve({ data: null, error: null } as any),
 
-        supabase
-          .from('notification_preferences')
-          .select('*')
-          .eq('user_id', user.id)
-          .maybeSingle(),
+        readPreferences('parent',user.id).then(data=>({data,error:null})).catch(error=>({data:null,error})),
       ]);
 
       if (parentResult.error) {
@@ -479,7 +441,7 @@ export default function ParentSettingsScreen() {
     setSavingAccount(true);
 
     try {
-      const token = await getCurrentPinSessionToken();
+      const token = pinFor('parent',user?.id);
 
       const { data, error } = await supabase.rpc(
         'parent_update_account',
@@ -567,7 +529,7 @@ export default function ParentSettingsScreen() {
     setSavingAccount(true);
 
     try {
-      const token = await getCurrentPinSessionToken();
+      const token = pinFor('parent',user?.id);
 
       const { data, error } = await supabase.rpc(
         'parent_update_account',
@@ -648,24 +610,7 @@ export default function ParentSettingsScreen() {
     setSavingPrefs(true);
 
     try {
-      const payload = {
-        user_id: user.id,
-        linked_id: user.id,
-        user_role: 'parent',
-        school_id: user.school_id ?? null,
-        ...next,
-        updated_at: new Date().toISOString(),
-      };
-
-      const { error } = await supabase
-        .from('notification_preferences')
-        .upsert(payload, {
-          onConflict: 'user_id',
-        });
-
-      if (error) {
-        throw error;
-      }
+      await writePreferences('parent',user.id,next);
     } catch (error: any) {
       console.log(
         'ParentSettings save preferences error:',
@@ -1118,25 +1063,7 @@ export default function ParentSettingsScreen() {
               if (!user?.id) return;
               setSavingPrefs(true);
               try {
-                const { error } = await supabase
-                  .from('notification_preferences')
-                  .upsert(
-                    {
-                      user_id: user.id,
-                      linked_id: user.id,
-                      user_role: 'parent',
-                      school_id:
-                        user.school_id ?? null,
-                      ...next,
-                      updated_at:
-                        new Date().toISOString(),
-                    },
-                    {
-                      onConflict: 'user_id',
-                    }
-                  );
-
-                if (error) throw error;
+                await writePreferences('parent',user.id,next);
               } catch (error) {
                 console.log(error);
                 setPrefs(prefs);
@@ -1177,25 +1104,7 @@ export default function ParentSettingsScreen() {
               if (!user?.id) return;
               setSavingPrefs(true);
               try {
-                const { error } = await supabase
-                  .from('notification_preferences')
-                  .upsert(
-                    {
-                      user_id: user.id,
-                      linked_id: user.id,
-                      user_role: 'parent',
-                      school_id:
-                        user.school_id ?? null,
-                      ...next,
-                      updated_at:
-                        new Date().toISOString(),
-                    },
-                    {
-                      onConflict: 'user_id',
-                    }
-                  );
-
-                if (error) throw error;
+                await writePreferences('parent',user.id,next);
               } catch (error) {
                 console.log(error);
                 setPrefs(prefs);
@@ -1259,25 +1168,7 @@ export default function ParentSettingsScreen() {
               if (!user?.id) return;
               setSavingPrefs(true);
               try {
-                const { error } = await supabase
-                  .from('notification_preferences')
-                  .upsert(
-                    {
-                      user_id: user.id,
-                      linked_id: user.id,
-                      user_role: 'parent',
-                      school_id:
-                        user.school_id ?? null,
-                      ...next,
-                      updated_at:
-                        new Date().toISOString(),
-                    },
-                    {
-                      onConflict: 'user_id',
-                    }
-                  );
-
-                if (error) throw error;
+                await writePreferences('parent',user.id,next);
               } catch (error) {
                 console.log(error);
                 setPrefs(prefs);

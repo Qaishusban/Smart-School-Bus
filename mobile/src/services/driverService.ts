@@ -1,3 +1,4 @@
+import {driverRpc,restore} from './roundSession';
 import { supabase } from '../lib/supabase';
 
 export type AnyRow =
@@ -875,19 +876,15 @@ export async function getDriverDashboard(
       driverId
     );
 
-  const bus =
-    await getDriverBus(
-      driver,
-      busId,
-      busNumber
-    );
-
-  const route =
-    await getDriverRoute(
-      driver,
-      bus
-    );
-
+  const opts=await driverRpc('driver_round_options_v2',{},driverId);
+  const act=await restore(driverId);
+  const buses:any[]=opts.buses??[];
+  const chosen=buses.find(x=>x.bus_id===(act.trip?.bus_id??busId))??buses.find(x=>x.bus_number===busNumber)??buses[0];
+  const bus=chosen?{...chosen,id:chosen.bus_id,school_id:opts.school_id}:await getDriverBus(driver,busId,busNumber);
+  const next=chosen&&!act.active?await driverRpc('driver_next_bus_round_v1',{p_bus_id:chosen.bus_id},driverId):null;
+  const options:any[]=opts.routes??[];
+  const selected=options.find(x=>x.route_id===(act.trip?.route_id??next?.route_id))??options.find(x=>x.bus_id===bus?.id);
+  const route=selected?{...selected,id:selected.route_id,name:selected.route_name,school_id:opts.school_id}:await getDriverRoute(driver,bus);
   const [
     school,
     teacher,
@@ -944,10 +941,7 @@ export async function getDriverDashboard(
         students
       ),
 
-      getActiveTrip(
-        driverId,
-        bus?.id
-      ),
+      Promise.resolve(act.trip?.event??null),
     ]);
 
   console.log(

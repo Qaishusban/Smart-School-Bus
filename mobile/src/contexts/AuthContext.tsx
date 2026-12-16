@@ -1,3 +1,5 @@
+import {pinFor,setActivePin,validatePin} from '../services/liveSession';
+import {deactivatePushForUser} from '../services/pushNotificationService';
 import { supabase } from '../lib/supabase';
 import React, {
   createContext,
@@ -20,6 +22,7 @@ import {
 import {
   checkSchoolAccess,
   schoolAccessErrorCode,
+  isSchoolAccessError,
   subscribeToSchoolAccess,
 } from '../services/schoolAccessService';
 
@@ -194,6 +197,18 @@ export function AuthProvider({
           targetUser ??
           userRef.current;
 
+        if (current) {
+          let token:string|null=null;
+          if(!isAdminRole(current.role)){
+            try {token=pinFor(current.role,current.id)} catch {}
+          }
+          setActivePin(null);
+          const cleanup = async () => {
+            try { await deactivatePushForUser(current,token); }
+            finally { if(token) await supabase.rpc('revoke_pin_session_v1',{p_token:token}); }
+          };
+          await Promise.race([cleanup().catch(()=>undefined),new Promise(resolve=>setTimeout(resolve,4500))]);
+        }
         if (isAdminRole(current?.role)) {
           try {
             await logoutAdmin();
@@ -289,12 +304,22 @@ export function AuthProvider({
             return;
           }
 
+          if (stored.kind==='pin') {
+            if(isAdminRole(stored.user.role) || !(await validatePin(stored.user,stored.token))){
+              await removeStoredSession();
+              return;
+            }
+          } else if(stored.kind!=='admin'||!isAdminRole(stored.user.role)){
+            await removeStoredSession();
+            return;
+          }
           try {
             await verifyAccess(
               stored.user,
               false
             );
           } catch (error) {
+            if (!isSchoolAccessError(error)) throw error;
             console.log(
               'Stored session access denied:',
               error
@@ -324,8 +349,8 @@ export function AuthProvider({
               const { data, error } =
                 await supabase.auth.getUser();
 
+              if(error)throw error;
               if (
-                error ||
                 !data.user ||
                 data.user.id !== stored.user.id
               ) {
@@ -334,8 +359,9 @@ export function AuthProvider({
               }
             }
 
-            userRef.current =
-              stored.user;
+            if (!mounted) return;
+            setActivePin(stored.user,stored.kind==='pin'?stored.token:undefined);
+            userRef.current = stored.user;
 
             setUser(
               stored.user
@@ -404,8 +430,8 @@ export function AuthProvider({
           false
         );
 
-        userRef.current =
-          result.user;
+        setActivePin(result.user,result.token);
+        userRef.current = result.user;
 
         setUser(
           result.user
@@ -537,6 +563,11 @@ export function AuthProvider({
         checking = true;
 
         try {
+          if(!isAdminRole(user.role)) {
+            const valid = await validatePin(user,pinFor(user.role,user.id));
+            if(!disposed && !valid) await forceLogoutForAccess(user,'invalid_session');
+            return;
+          }
           const access =
             await checkSchoolAccess(
               user

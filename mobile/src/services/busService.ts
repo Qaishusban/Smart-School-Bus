@@ -1,3 +1,4 @@
+import {pinFor} from './liveSession';
 import { supabase } from '../lib/supabase';
 
 export type AnyRow = Record<string, any>;
@@ -492,164 +493,42 @@ export async function getParentTrackingChildren(
     return [];
   }
 
-  console.log(
-    '[tracking] loading children for parent:',
-    parentId
+  const token=pinFor('parent',parentId);
+  const {data,error}=await supabase.rpc('parent_dashboard',{p_token:token});
+  if(error)throw error;
+  if(!data?.ok||data.parent?.id!==parentId||!data.parent.school_id||
+     !Array.isArray(data.students)||data.parent.is_active===false||data.parent.can_login===false){
+    throw new Error('Invalid parent session');
+  }
+  const parent=data.parent;
+  const schoolId=parent.school_id;
+  const routes:AnyRow[]=(Array.isArray(data.routes)?data.routes:[]).filter(
+    (r:AnyRow)=>r.school_id===schoolId && r.id
   );
-
-  /*
-   * ملف ولي الأمر نفسه لاستخدام الاسم والهاتف والبريد
-   * وبيانات المدرسة داخل واجهة ولي الأمر.
-   */
-  const parent =
-    await getParentProfile(
-      parentId
-    );
-
-  /*
-   * الخطوة 1:
-   * نقرأ روابط ولي الأمر فقط.
-   *
-   * لا نستخدم nested students هنا حتى نتجنب
-   * أي مشكلة FK / PostgREST relationship.
-   */
-  const {
-    data: links,
-    error: linksError,
-  } = await supabase
-    .from('parent_students')
-    .select('*')
-    .eq('parent_id', parentId)
-    .order('is_primary', {
-      ascending: false,
-    })
-    .order('created_at', {
-      ascending: true,
+  const result:ParentTrackingChild[]=[];
+  const seen=new Set<string>();
+  for(const student of data.students as AnyRow[]){
+    if(!student.id||student.school_id!==schoolId||student.is_active===false||seen.has(student.id))continue;
+    seen.add(student.id);
+    const link={parent_id:parentId,student_id:student.id,school_id:schoolId};
+    const {data:round,error:roundError}=await supabase.rpc('parent_active_tracking_round_v1',{
+      p_token:token,p_student_id:student.id
     });
-
-  if (linksError) {
-    console.log(
-      '[tracking] parent_students ERROR:',
-      linksError
-    );
-
-    throw new Error(
-      `parent_students: ${linksError.message}`
-    );
-  }
-
-  console.log(
-    '[tracking] parent links:',
-    links?.length ?? 0
-  );
-
-  if (!links?.length) {
-    return [];
-  }
-
-  const studentIds =
-    Array.from(
-      new Set(
-        links
-          .map(
-            (link) =>
-              link.student_id
-          )
-          .filter(Boolean)
-      )
-    );
-
-  if (!studentIds.length) {
-    return [];
-  }
-
-  /*
-   * الخطوة 2:
-   * الطلاب كاستعلام منفصل وواضح.
-   */
-  const {
-    data: students,
-    error: studentsError,
-  } = await supabase
-    .from('students')
-    .select('*')
-    .in('id', studentIds);
-
-  if (studentsError) {
-    console.log(
-      '[tracking] students ERROR:',
-      studentsError
-    );
-
-    throw new Error(
-      `students: ${studentsError.message}`
-    );
-  }
-
-  console.log(
-    '[tracking] students loaded:',
-    students?.length ?? 0
-  );
-
-  const studentsById =
-    new Map<string, AnyRow>();
-
-  for (
-    const student of students ?? []
-  ) {
-    studentsById.set(
-      student.id,
-      student
-    );
-  }
-
-  const result:
-    ParentTrackingChild[] = [];
-
-  /*
-   * الخطوة 3:
-   * نجمع تفاصيل كل طالب.
-   */
-  for (const link of links) {
-    const student =
-      studentsById.get(
-        link.student_id
-      );
-
-    if (!student) {
-      console.log(
-        '[tracking] student not found:',
-        link.student_id
-      );
-
-      continue;
-    }
-
-    const [
-      route,
-      attendance,
-    ] = await Promise.all([
-      getStudentRoute(
-        student
-      ),
-
-      getAttendance(
-        student.id
-      ),
-    ]);
-
-    const bus =
-      await getStudentBus(
-        student,
-        route
-      );
+    const active=!roundError && round?.ok===true && round.active===true &&
+      round.school_id===schoolId && round.student_id===student.id ? round : null;
+    const routeId=active?.route_id??student.route_id;
+    const candidate=routes.find(r=>r.id===routeId)??(await getStudentRoute(student));
+    const route=candidate?.school_id===schoolId?candidate:null;
+    const attendance=await getAttendance(student.id);
+    const vehicle=active?.bus_id?await getOne('buses','id',active.bus_id):await getStudentBus(student,route);
+    const bus=vehicle?.school_id===schoolId?vehicle:null;
 
     const [
       driver,
       teacher,
       school,
     ] = await Promise.all([
-      getBusDriver(bus),
+      active?.driver_id?getOne('drivers','id',active.driver_id):getBusDriver(bus),
 
       getRouteTeacher(
         student,
@@ -672,7 +551,7 @@ export async function getParentTrackingChildren(
     let lastSpeedLocation:
       AnyRow | null = null;
 
-    if (bus?.id) {
+    if (bus?.id && active?.bus_id===bus.id) {
       [
         liveLocation,
         lastTrackingPoint,
@@ -698,8 +577,8 @@ export async function getParentTrackingChildren(
       student,
       route,
       bus,
-      driver,
-      teacher,
+      driver:driver?.school_id===schoolId?driver:null,
+      teacher:teacher?.school_id===schoolId?teacher:null,
       school,
       attendance,
       liveLocation,
@@ -707,53 +586,7 @@ export async function getParentTrackingChildren(
       lastSpeedLocation,
     });
 
-    console.log(
-      '[tracking] child loaded:',
-      {
-        student:
-          student.full_name ??
-          student.name,
-
-        route:
-          route?.name ??
-          null,
-
-        bus:
-          bus?.bus_number ??
-          null,
-
-        driver:
-          driver?.full_name ??
-          null,
-
-        school:
-          school?.name_ar ??
-          school?.name_en ??
-          school?.name ??
-          null,
-
-        teacher:
-          teacher?.full_name ??
-          null,
-
-        parent:
-          parent?.full_name_ar ??
-          parent?.full_name_en ??
-          parent?.full_name ??
-          null,
-
-        live:
-          Boolean(
-            liveLocation
-          ),
-      }
-    );
   }
-
-  console.log(
-    '[tracking] completed children:',
-    result.length
-  );
-
+  if(pinFor('parent',parentId)!==token)throw new Error('SESSION_CHANGED');
   return result;
 }

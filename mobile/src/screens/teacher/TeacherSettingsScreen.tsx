@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as SecureStore from 'expo-secure-store';
+import {pinFor} from '../../services/liveSession';
 
 import { useAuth } from '../../hooks/useAuth';
 import { useLanguage } from '../../i18n/LanguageContext';
@@ -49,33 +49,6 @@ const DEFAULT_PREFS: Prefs = {
   school_announcements: true,
 };
 
-const SESSION_STORAGE_KEY = 'smart_school_bus_session_v1';
-
-async function getCurrentPinSessionToken(): Promise<string> {
-  const raw = await SecureStore.getItemAsync(SESSION_STORAGE_KEY);
-
-  if (!raw) throw new Error('SESSION_NOT_FOUND');
-
-  let parsed: any;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new Error('SESSION_INVALID');
-  }
-
-  const token =
-    parsed?.token ??
-    parsed?.sessionToken ??
-    parsed?.session_token ??
-    parsed?.pinToken ??
-    parsed?.pin_token ??
-    parsed?.session?.token ??
-    null;
-
-  if (!token) throw new Error('SESSION_TOKEN_NOT_FOUND');
-
-  return String(token);
-}
 
 export default function TeacherSettingsScreen() {
   const { user, signOut } = useAuth();
@@ -114,7 +87,7 @@ export default function TeacherSettingsScreen() {
         teacherId: user.id,
         username: user.username ?? null,
         schoolId: user.school_id ?? null,
-      });
+      }).catch(()=>null) ?? user;
 
       setTeacher(profile);
       setFullName(String(profile?.full_name ?? ''));
@@ -157,7 +130,7 @@ export default function TeacherSettingsScreen() {
     setSavingProfile(true);
 
     try {
-      const token = await getCurrentPinSessionToken();
+      const token = pinFor('teacher',user?.id);
 
       const { data, error } = await supabase.rpc('teacher_update_account_v4', {
         p_token: token,
@@ -221,7 +194,7 @@ export default function TeacherSettingsScreen() {
     setSavingPin(true);
 
     try {
-      const token = await getCurrentPinSessionToken();
+      const token = pinFor('teacher',user?.id);
 
       const { data, error } = await supabase.rpc('teacher_update_account_v4', {
         p_token: token,

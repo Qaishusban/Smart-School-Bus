@@ -1,3 +1,4 @@
+import {pinFor} from './liveSession';
 import { supabase } from '../lib/supabase';
 import {
   decideParentRequest,
@@ -161,23 +162,16 @@ async function parentRows(args: {
   route: AnyRow | null;
   studentIds: string[];
 }) {
-  if (!args.route?.id || !args.studentIds.length) return [];
-
-  const { data: students } = await supabase.from('students').select('*').in('id', args.studentIds);
-  const names = new Map<string, string>();
-  (students ?? []).forEach((row: AnyRow) => names.set(String(row.id), studentName(row)));
-
-  const { data, error } = await supabase
-    .from('parent_requests')
-    .select('*')
-    .in('student_id', args.studentIds)
-    .order('created_at', { ascending: false })
-    .limit(200);
-
-  if (error) {
-    console.log('[teacher notifications] parent_requests:', error.message);
-    return [] as TeacherNotificationItem[];
+  const token = pinFor('teacher', args.teacherId);
+  const { data: result, error } = await supabase.rpc('teacher_list_parent_requests_v2', {
+    p_token: token, p_limit: 200,
+  });
+  if (error) throw error;
+  if (pinFor('teacher', args.teacherId) !== token || result?.ok !== true ||
+      result.teacher_id !== args.teacherId || (args.schoolId && result.school_id !== args.schoolId)) {
+    throw Error('REQUEST_ACCESS_DENIED');
   }
+  const data: AnyRow[] = result.requests;
 
   return (data ?? []).map((row: AnyRow) => ({
     id: `parent_request:${row.id}`,
@@ -203,8 +197,8 @@ async function parentRows(args: {
       trip_period: row.trip_period ?? 'both',
       instruction_status: row.request_type ?? null,
       trip_mode: row.trip_period ?? 'both',
-      student_name: names.get(String(row.student_id ?? '')) ?? 'Student',
-      route_name: args.route?.name ?? args.route?.route_name ?? args.route?.title ?? null,
+      student_name: row.student_name ?? 'Student',
+      route_name: row.route_name ?? args.route?.name ?? args.route?.route_name ?? args.route?.title ?? null,
     },
     status: 'created',
     is_read: false,
@@ -233,7 +227,10 @@ export async function getTeacherNotifications(args: {
   const limit = args.limit ?? 200;
   if (!args.teacherId) return [];
 
-  const scope = await teacherScope(args.teacherId, args.schoolId);
+  const scope = await teacherScope(args.teacherId, args.schoolId).catch(error => {
+    if (error?.code !== '42501') throw error;
+    return {route:null,studentIds:[]};
+  });
 
   let directQuery = supabase
     .from('bus_notifications')
@@ -262,7 +259,7 @@ export async function getTeacherNotifications(args: {
     }),
   ]);
 
-  if (direct.error) throw direct.error;
+  if (direct.error && direct.error.code !== '42501') throw direct.error;
   if (studentResult.error) console.log('[teacher notifications] route notifications:', studentResult.error.message);
 
   // Route-wide notifications are useful for trip/student events, but parent requests

@@ -1,3 +1,4 @@
+import {pinFor} from './liveSession';
 import { supabase } from '../lib/supabase';
 
 
@@ -23,6 +24,17 @@ export async function decideParentRequest(
 ): Promise<AnyRow> {
   if (!args.requestId || !args.schoolId) {
     throw new Error('missing_request_context');
+  }
+
+  if (args.actor === 'teacher') {
+    const token = pinFor('teacher', args.actorId);
+    const { data, error } = await supabase.rpc('teacher_decide_parent_request_v2', {
+      p_token: token, p_request_id: args.requestId, p_decision: args.decision,
+    });
+    if (/already_decided/i.test(error?.message ?? data?.error ?? '')) throw Error('request_already_decided');
+    if (error) throw error;
+    if (pinFor('teacher', args.actorId) !== token || data?.ok !== true) throw Error('REQUEST_DECISION_FAILED');
+    return data.request ?? data;
   }
 
   const { data, error } = await supabase
