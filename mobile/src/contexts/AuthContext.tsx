@@ -565,8 +565,16 @@ export function AuthProvider({
         try {
           if(!isAdminRole(user.role)) {
             const valid = await validatePin(user,pinFor(user.role,user.id));
-            if(!disposed && !valid) await forceLogoutForAccess(user,'invalid_session');
-            return;
+            if(!valid){
+              if(!disposed) await forceLogoutForAccess(user,'invalid_session');
+              return;
+            }
+          } else {
+            const {data,error}=await supabase.from('profiles').select('is_active,school_id').eq('id',user.id).maybeSingle();
+            if(!disposed && !error && (!data || data.is_active===false || data.school_id!==schoolId)){
+              await forceLogoutForAccess(user,'account_inactive');
+              return;
+            }
           }
           const access =
             await checkSchoolAccess(

@@ -1,3 +1,4 @@
+import RoleGuide from '../../components/RoleGuide';
 import {readPreferences,writePreferences} from '../../services/liveSession';
 import React, {
   useCallback,
@@ -942,6 +943,7 @@ export default function AdminSchoolSettingsScreen() {
         >
           Smart School Bus
         </Text>
+      <RoleGuide role="admin"/>
       </ScrollView>
 
       <Modal

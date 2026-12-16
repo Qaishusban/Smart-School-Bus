@@ -1,3 +1,5 @@
+import {pinFor} from '../services/liveSession';
+import {supabase} from '../lib/supabase';
 import React,{useEffect,useState} from 'react';
 import {ActivityIndicator,Pressable,Text,View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
@@ -11,18 +13,33 @@ export default function DriverFuelCard({id,rtl}:{id:string;rtl:boolean}){
   const t=(ar:string,en:string)=>rtl?ar:en;
   const line={flexDirection:rtl?'row-reverse' as const:'row' as const,alignItems:'center' as const,gap:10};
   const label={color:c.text,textAlign:rtl?'right' as const:'left' as const};
+  const [allowed,permit]=useState(false);
+  useEffect(()=>{
+    let live=true;
+    async function check(){
+      try {
+        const token=pinFor('driver',id);
+        const {data,error}=await supabase.rpc('sb_driver_fleet_features_v1',{p_token:token});
+        if(live)permit(!error&&data?.fuel===true&&pinFor('driver',id)===token);
+      } catch {if(live)permit(false)}
+    }
+    void check();
+    const timer=setInterval(check,120000);
+    return ()=>{live=false;clearInterval(timer)};
+  },[id]);
   const [open,toggle]=useState(false);
   const [month,choose]=useState(0);
   const [refresh,retry]=useState(0);
   const [limit,more]=useState(5);
   const [result,set]=useState<Awaited<ReturnType<typeof driverFuel>>|null>();
   useEffect(()=>{
-    if(!open)return;
+    if(!allowed||!open)return;
     let active=true;
     set(undefined);more(5);
     driverFuel(id,month).then(data=>{if(active)set(data)}).catch(()=>{if(active)set(null)});
     return ()=>{active=false};
-  },[open,id,month,refresh]);
+  },[allowed,open,id,month,refresh]);
+  if(!allowed)return null;
   return <AppCard style={{marginVertical:14}}>
     <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>{set(undefined);toggle(!open)}}
       style={({pressed})=>({...line,backgroundColor:'#093952',padding:16,borderRadius:18,overflow:'hidden',transform:[{scale:pressed?.985:1}]})}>

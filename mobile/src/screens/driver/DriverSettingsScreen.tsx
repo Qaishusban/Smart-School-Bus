@@ -1,3 +1,4 @@
+import RoleGuide from '../../components/RoleGuide';
 import React, {
   useCallback,
   useEffect,
@@ -1537,6 +1538,7 @@ export default function DriverSettingsScreen() {
         >
           Smart School Bus
         </Text>
+      <RoleGuide role="driver"/>
       </ScrollView>
 
       {/* ================= EDIT MODAL ================= */}

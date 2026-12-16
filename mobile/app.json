@@ -2,7 +2,7 @@
   "expo": {
     "name": "Smart School Bus",
     "slug": "smart-school-bus-parent",
-    "version": "1.0.0",
+    "version": "1.1.1",
     "scheme": "smartbus",
     "owner": "qaishos",
     "orientation": "default",

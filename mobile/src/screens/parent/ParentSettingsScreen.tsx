@@ -1,3 +1,4 @@
+import RoleGuide from '../../components/RoleGuide';
 import React, {
   useCallback,
   useEffect,
@@ -1421,6 +1422,7 @@ export default function ParentSettingsScreen() {
         >
           Smart School Bus
         </Text>
+      <RoleGuide role="parent"/>
       </ScrollView>
 
       {/* ================= EDIT MODAL ================= */}

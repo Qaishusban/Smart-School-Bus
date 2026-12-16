@@ -1,3 +1,4 @@
+import * as SecureStore from 'expo-secure-store';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import React, {
   useMemo,
@@ -267,6 +268,17 @@ export default function ProfessionalLoginScreen({
     setLoading,
   ] = useState(false);
 
+  const key='school.identity.'+role;
+  const edited=React.useRef(false);
+  React.useEffect(()=>{
+    let live=true;
+    SecureStore.getItemAsync(key).then(value=>{
+      if(!live||edited.current||value===null)return;
+      setRemember(Boolean(value));setIdentity(value);
+    }).catch(()=>{});
+    return ()=>{live=false};
+  },[key]);
+
   const canSubmit =
     useMemo(
       () =>
@@ -303,6 +315,8 @@ export default function ProfessionalLoginScreen({
             remember,
           );
         }
+        if(remember)await SecureStore.setItemAsync(key,identity.trim()).catch(()=>{});
+        else await SecureStore.deleteItemAsync(key).catch(()=>{});
       } catch (error) {
         Alert.alert(
           isRTL
@@ -636,7 +650,7 @@ export default function ProfessionalLoginScreen({
               <TextInput
                 value={identity}
                 onChangeText={
-                  setIdentity
+                  (value)=>{edited.current=true;setIdentity(value)}
                 }
                 placeholder={
                   isAdmin
@@ -801,10 +815,11 @@ export default function ProfessionalLoginScreen({
             >
               <Pressable
                 onPress={() =>
-                  setRemember(
-                    current =>
-                      !current,
-                  )
+                  {
+                    edited.current=true;
+                    if(remember)void SecureStore.deleteItemAsync(key).catch(()=>{});
+                    setRemember(!remember);
+                  }
                 }
                 style={[
                   styles.rememberRow,
