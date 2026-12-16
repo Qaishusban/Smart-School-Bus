@@ -14,6 +14,7 @@ export type ParentTrackingChild = {
   school: AnyRow | null;
   attendance: AnyRow | null;
 
+  trackingRound?: AnyRow | null;
   liveLocation: AnyRow | null;
   lastTrackingPoint: AnyRow | null;
   lastSpeedLocation: AnyRow | null;
@@ -371,121 +372,29 @@ async function getAttendance(
   }
 }
 
-async function getLiveLocation(
-  busId: string
-): Promise<AnyRow | null> {
-  try {
-    const { data, error } = await supabase
-      .from('bus_live_locations')
-      .select('*')
-      .eq('bus_id', busId)
-      .order('updated_at', {
-        ascending: false,
-      })
-      .limit(1)
-      .maybeSingle();
-
-    if (error) {
-      console.log(
-        '[tracking] live location error:',
-        error.message
-      );
-
-      return null;
-    }
-
-    return data ?? null;
-  } catch (error) {
-    console.log(
-      '[tracking] live location exception:',
-      error
-    );
-
-    return null;
-  }
+// Only retrieve a point tied to the currently authorized trip.
+export async function parentPoint(parentId:string, studentId:string, round:AnyRow) {
+  const token = pinFor('parent',parentId);
+  if (!round?.active || !round.round_id || !round.bus_id || !round.school_id ||
+      round.student_id !== studentId || !Number.isFinite(Date.parse(round.started_at))) return null;
+  const {data:point,error} = await supabase.from('bus_tracking_points')
+    .select('school_id,bus_id,trip_event_id,lat,lng,recorded_at')
+    .setHeader('x-smart-bus-session',token)
+    .eq('school_id',round.school_id).eq('bus_id',round.bus_id)
+    .eq('trip_event_id',round.round_id).gte('recorded_at',round.started_at)
+    .order('recorded_at',{ascending:false}).limit(1).maybeSingle();
+  if (error || !point || point.bus_id!==round.bus_id || point.school_id!==round.school_id ||
+      point.trip_event_id!==round.round_id || !(Date.parse(point.recorded_at)>=Date.parse(round.started_at)) ||
+      pinFor('parent',parentId)!==token) return null;
+  const {data:now,error:failed}=await supabase.rpc('parent_active_tracking_round_v1',{
+    p_token:token,p_student_id:studentId,
+  });
+  if (failed || !now?.ok || now.active!==true || now.student_id!==studentId ||
+      now.school_id!==round.school_id || now.bus_id!==round.bus_id ||
+      now.round_id!==round.round_id || pinFor('parent',parentId)!==token) return null;
+  return point;
 }
 
-async function getLastTrackingPoint(
-  busId: string
-): Promise<AnyRow | null> {
-  try {
-    const { data, error } = await supabase
-      .from('bus_tracking_points')
-      .select('*')
-      .eq('bus_id', busId)
-      .order('recorded_at', {
-        ascending: false,
-      })
-      .limit(1)
-      .maybeSingle();
-
-    if (error) {
-      console.log(
-        '[tracking] tracking point error:',
-        error.message
-      );
-
-      return null;
-    }
-
-    return data ?? null;
-  } catch (error) {
-    console.log(
-      '[tracking] tracking point exception:',
-      error
-    );
-
-    return null;
-  }
-}
-
-async function getLastSpeedLocation(
-  busId: string
-): Promise<AnyRow | null> {
-  try {
-    /*
-     * bus_locations هو الذي يحتوي speed.
-     */
-    const { data, error } = await supabase
-      .from('bus_locations')
-      .select('*')
-      .eq('bus_id', busId)
-      .order('recorded_at', {
-        ascending: false,
-      })
-      .limit(1)
-      .maybeSingle();
-
-    if (error) {
-      console.log(
-        '[tracking] speed location error:',
-        error.message
-      );
-
-      return null;
-    }
-
-    return data ?? null;
-  } catch (error) {
-    console.log(
-      '[tracking] speed location exception:',
-      error
-    );
-
-    return null;
-  }
-}
-
-/*
- * =========================================================
- * الدالة الرئيسية
- * =========================================================
- *
- * مهم:
- * لا تعتمد على route.params.
- *
- * parentId = user.id الخاص بولي الأمر بعد PIN login.
- */
 export async function getParentTrackingChildren(
   parentId: string
 ): Promise<ParentTrackingChild[]> {
@@ -520,7 +429,11 @@ export async function getParentTrackingChildren(
     const candidate=routes.find(r=>r.id===routeId)??(await getStudentRoute(student));
     const route=candidate?.school_id===schoolId?candidate:null;
     const attendance=await getAttendance(student.id);
-    const vehicle=active?.bus_id?await getOne('buses','id',active.bus_id):await getStudentBus(student,route);
+    const vehicle=active?.bus_id
+      ? (await supabase.from('buses').select('id,school_id,bus_number,number')
+          .setHeader('x-smart-bus-session',token).eq('school_id',schoolId)
+          .eq('id',active.bus_id).maybeSingle()).data
+      : await getStudentBus(student,route);
     const bus=vehicle?.school_id===schoolId?vehicle:null;
 
     const [
@@ -542,34 +455,8 @@ export async function getParentTrackingChildren(
       ),
     ]);
 
-    let liveLocation:
-      AnyRow | null = null;
-
-    let lastTrackingPoint:
-      AnyRow | null = null;
-
-    let lastSpeedLocation:
-      AnyRow | null = null;
-
-    if (bus?.id && active?.bus_id===bus.id) {
-      [
-        liveLocation,
-        lastTrackingPoint,
-        lastSpeedLocation,
-      ] = await Promise.all([
-        getLiveLocation(
-          bus.id
-        ),
-
-        getLastTrackingPoint(
-          bus.id
-        ),
-
-        getLastSpeedLocation(
-          bus.id
-        ),
-      ]);
-    }
+    const trackingRound = bus?.id && active?.bus_id===bus.id ? active : null;
+    const lastTrackingPoint = trackingRound ? await parentPoint(parentId,student.id,trackingRound) : null;
 
     result.push({
       link,
@@ -581,9 +468,10 @@ export async function getParentTrackingChildren(
       teacher:teacher?.school_id===schoolId?teacher:null,
       school,
       attendance,
-      liveLocation,
+      trackingRound,
+      liveLocation:null,
       lastTrackingPoint,
-      lastSpeedLocation,
+      lastSpeedLocation:null,
     });
 
   }

@@ -1,0 +1,68 @@
+import React,{useEffect,useState} from 'react';
+import {ActivityIndicator,Pressable,Text,View} from 'react-native';
+import {Ionicons} from '@expo/vector-icons';
+import {driverFuel,fuelValue} from '../services/driverFuel';
+import {useAppTheme} from '../theme/ThemeContext';
+import AppCard from './ui/AppCard';
+
+export default function DriverFuelCard({id,rtl}:{id:string;rtl:boolean}){
+  const {theme}=useAppTheme();
+  const c=theme.colors;
+  const t=(ar:string,en:string)=>rtl?ar:en;
+  const line={flexDirection:rtl?'row-reverse' as const:'row' as const,alignItems:'center' as const,gap:10};
+  const label={color:c.text,textAlign:rtl?'right' as const:'left' as const};
+  const [open,toggle]=useState(false);
+  const [month,choose]=useState(0);
+  const [refresh,retry]=useState(0);
+  const [limit,more]=useState(5);
+  const [result,set]=useState<Awaited<ReturnType<typeof driverFuel>>|null>();
+  useEffect(()=>{
+    if(!open)return;
+    let active=true;
+    set(undefined);more(5);
+    driverFuel(id,month).then(data=>{if(active)set(data)}).catch(()=>{if(active)set(null)});
+    return ()=>{active=false};
+  },[open,id,month,refresh]);
+  return <AppCard style={{marginVertical:14}}>
+    <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>{set(undefined);toggle(!open)}}
+      style={({pressed})=>({...line,backgroundColor:'#093952',padding:16,borderRadius:18,overflow:'hidden',transform:[{scale:pressed?.985:1}]})}>
+      <View pointerEvents="none" style={{position:'absolute',width:146,height:146,borderRadius:73,borderWidth:20,borderColor:'#FFFFFF0E',right:30,top:-72}}/>
+      <Ionicons name="speedometer-outline" color="#FFD273" size={28}/>
+      <View style={{flex:1}}>
+        <Text style={{...label,color:'#fff',fontSize:17,fontWeight:'800'}}>{t('المسافة والوقود','Mileage & fuel')}</Text>
+        <Text style={{...label,color:'#C6E7F2'}}>{t('الجولات والاعتماد والمستحقات','Rounds, approvals and payments')}</Text>
+      </View>
+      <Ionicons name={open?'chevron-up':'chevron-down'} color="#fff" size={18}/>
+    </Pressable>
+    {open&&<View style={{gap:14,marginTop:14}}>
+      <View style={line}>
+        {[0,-1].map(m=><Pressable key={m} accessibilityRole="button" accessibilityState={{selected:m===month}}
+          onPress={()=>{if(m!==month){set(undefined);choose(m)}}}
+          style={{flex:1,minHeight:44,justifyContent:'center',backgroundColor:m===month?c.accent:c.surface2,borderRadius:14}}>
+          <Text style={{color:m===month?'#09283C':c.text,textAlign:'center',fontWeight:'700'}}>{m===0?t('هذا الشهر','This month'):t('الشهر السابق','Last month')}</Text>
+        </Pressable>)}
+        <Pressable accessibilityRole="button" accessibilityLabel={t('تحديث','Refresh')} onPress={()=>retry(x=>x+1)} style={{padding:12}}>
+          <Ionicons name="refresh" size={20} color={c.primary}/>
+        </Pressable>
+      </View>
+      {result===undefined?<ActivityIndicator color={c.primary}/>:!result?<Text style={label}>{t('التقرير غير متاح. تحقق من الاتصال وتفعيل خدمة الوقود.','Report unavailable. Check connectivity and fuel access.')}</Text>:
+        !result.rows.length?<Text style={label}>{t('لا توجد جولات محتسبة لهذه الفترة. قد تستغرق المعالجة عدة دقائق.','No processed trips for this period. Processing can take several minutes.')}</Text>:<>
+        <View style={{...line,flexWrap:'wrap'}}>
+          {[[t('كم معتمدة','Approved km'),result.km],[t('لترات','Liters'),result.liters],[t('مستحق','Payable'),result.payable],[t('مدفوع','Paid'),result.paid]].map(([key,value])=>
+            <View key={key} style={{flexGrow:1,flexBasis:'43%',backgroundColor:c.surface2,padding:12,borderRadius:16}}>
+              <Text style={{...label,color:c.textSecondary}}>{key}</Text>
+              <Text style={{...label,fontSize:18,fontWeight:'800',fontVariant:['tabular-nums']}}>{value}</Text>
+            </View>)}
+        </View>
+        <Text style={label}>{t('بانتظار المراجعة','Pending review')} · {result.pending}</Text>
+        {result.rows.slice(0,limit).map(row=><View key={row.id} style={{borderTopWidth:1,borderColor:c.border,paddingTop:12,gap:4}}>
+          <Text style={{...label,fontWeight:'700'}}>{row.route_name} · {row.bus_number} · {row.trip_date}</Text>
+          <Text style={{...label,color:c.textSecondary}}>GPS {fuelValue(row.gps_distance_km)} km · {t('التغطية','Coverage')} {row.gps_coverage_percent??'—'}%</Text>
+          <Text style={label}>{row.status==='pending_review'?t('بانتظار اعتماد المسافة','Distance pending approval'):
+            fuelValue(row.approved_distance_km)+' km · '+fuelValue(row.estimated_liters)+' L · '+t('التكلفة','Cost')+' '+fuelValue(row.fuel_amount)}</Text>
+        </View>)}
+        {result.rows.length>limit&&<Pressable accessibilityRole="button" onPress={()=>more(n=>n+5)} style={{padding:12}}><Text style={label}>{t('عرض المزيد','Show more')}</Text></Pressable>}
+      </>}
+    </View>}
+  </AppCard>;
+}

@@ -1,3 +1,4 @@
+import DriverFuelCard from "../../components/DriverFuelCard";
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import React, {
   useCallback,
@@ -1535,6 +1536,7 @@ export default function DriverHomeScreen({
           />
         </View>
 
+        {user?.id && <DriverFuelCard key={user.id} id={user.id} rtl={isRTL}/>}
         {/* ================= QUICK ACTIONS ================= */}
 
         <SectionTitle

@@ -1,4 +1,4 @@
-import {ammanMode} from '../../services/roundSession';
+import {ammanMode,driverWatch} from '../../services/roundSession';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import React, {
   useCallback,
@@ -534,10 +534,8 @@ export default function DriverMapScreen({
       null
     );
 
-  const locationStopRef =
-    useRef<
-      (() => void) | null
-    >(null);
+  const [watch] = useState(driverWatch);
+  const routeDistance = useRef<number | undefined>(undefined);
 
   const routingAbortRef =
     useRef<
@@ -1001,42 +999,15 @@ export default function DriverMapScreen({
     tripActive,
   ]);
 
-  const stopTracking =
-    useCallback(
-      () => {
-        locationStopRef.current?.();
-
-        locationStopRef.current =
-          null;
-      },
-      []
-    );
-
-  const beginTracking =
-    useCallback(
-      async () => {
-        if (
-          !context
-        ) {
-          return;
-        }
-
-        stopTracking();
-
-        const permission =
-          await requestDriverLocationPermission();
-
-        if (
-          !permission.granted
-        ) {
-          return;
-        }
-
-        locationStopRef.current =
-          await watchDriverLocation(
-            async (
-              location
-            ) => {
+  routeDistance.current=drivingRoute?.distanceMeters;
+  const stopTracking=watch.stop;
+  const beginTracking=useCallback(async()=>{
+    if (!context) return;
+    await watch.start(context.driverId, async current=>{
+      const permission=await requestDriverLocationPermission();
+      if (!current() || !permission.granted) return ()=>{};
+      return watchDriverLocation(async location=>{
+              if (!current()) return;
               setCurrentLocation(
                 location
               );
@@ -1053,7 +1024,7 @@ export default function DriverMapScreen({
 
                   zoom:
                     zoomForDistance(
-                      drivingRoute?.distanceMeters
+                      routeDistance.current
                     ),
 
                   bearing:
@@ -1084,30 +1055,20 @@ export default function DriverMapScreen({
                     context,
                     location
                   );
-                } catch (error) {
-                  console.log(
-                    'GPS write:',
-                    error
-                  );
+                } catch {
+                  if (current()) console.warn('Location update unavailable');
                 }
               }
-            }
-          );
-      },
-      [
-        context,
-        drivingRoute?.distanceMeters,
-        mapReady,
-        stopTracking,
-      ]
-    );
+      });
+    });
+  },[context,mapReady,watch]);
 
   useEffect(() => {
     if (
       tripActive &&
       context
     ) {
-      void beginTracking();
+      void beginTracking().catch(() => console.warn('GPS subscription unavailable'));
     } else {
       stopTracking();
     }
@@ -1219,7 +1180,7 @@ export default function DriverMapScreen({
       [students]
     );
 
-  const eveningStudentsComplete =
+  const allStudentsSettled =
     useMemo(
       () =>
         students.length > 0 &&
@@ -2049,7 +2010,7 @@ export default function DriverMapScreen({
 
     if (
       tripMode === 'to_home' &&
-      eveningStudentsComplete
+      allStudentsSettled
     ) {
       autoEndingRef.current = true;
 
@@ -2065,6 +2026,7 @@ export default function DriverMapScreen({
     if (
       tripMode !== 'to_school' ||
       !morningStudentsComplete ||
+      !allStudentsSettled ||
       !currentLocation ||
       !currentSchoolPoint
     ) {
@@ -2101,7 +2063,7 @@ export default function DriverMapScreen({
     currentLocation,
     currentSchoolPoint,
     ending,
-    eveningStudentsComplete,
+    allStudentsSettled,
     morningStudentsComplete,
     students.length,
     tripActive,
@@ -2109,6 +2071,14 @@ export default function DriverMapScreen({
   ]);
 
   function confirmEndTrip() {
+    if (pickedStudents.length) {
+      setActiveTab('picked');
+      Alert.alert(
+        isRTL ? 'طلاب على متن الباص' : 'Students on board',
+        isRTL ? 'أكد تسليم كل طالب بعد نزوله بأمان قبل إنهاء الجولة.' : 'Confirm each safe drop-off before ending the round.'
+      );
+      return;
+    }
     Alert.alert(
       isRTL
         ? 'إنهاء الرحلة'
@@ -2177,6 +2147,9 @@ export default function DriverMapScreen({
         : 'Confirm marking the student absent?';
     }
 
+    if (tripMode==='to_school') {
+      return isRTL ? 'هل نزل الطالب بأمان في المدرسة؟' : 'Did the student get off safely at school?';
+    }
     return isRTL
       ? 'تأكيد توصيل الطالب بأمان؟'
       : 'Confirm student delivery?';
@@ -3409,7 +3382,7 @@ export default function DriverMapScreen({
                     </Pressable>
                   </View>
 
-                  {selectedStudent.is_excluded ? (
+                  {isDelivered(selectedStudent) ? null : selectedStudent.is_excluded ? (
                     <View
                       style={[
                         styles.excludedNotice,
@@ -3444,6 +3417,7 @@ export default function DriverMapScreen({
                         styles.actionsRow
                       }
                     >
+                      {!isBoarded(selectedStudent) && !isDelivered(selectedStudent) && (
                       <DriverAction
                         title={
                           isRTL
@@ -3464,8 +3438,9 @@ export default function DriverMapScreen({
                         }
                       />
 
+                      )}
                       {tripMode ===
-                      'to_school' ? (
+                      'to_school' && !isBoarded(selectedStudent) ? (
                         <>
                           <DriverAction
                             title={
@@ -3529,6 +3504,7 @@ export default function DriverMapScreen({
                             }
                           />
 
+                          {!isBoarded(selectedStudent) && (
                           <DriverAction
                             title={
                               isRTL
@@ -3548,6 +3524,7 @@ export default function DriverMapScreen({
                               )
                             }
                           />
+                          )}
                         </>
                       )}
                     </View>

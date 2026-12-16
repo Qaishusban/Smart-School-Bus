@@ -9,15 +9,15 @@ export const lightTheme = {
 
     accent: brand.gold,
 
-    background: '#F4F7FB',
+    background: '#F1F6FA',
     surface: '#FFFFFF',
     surface2: '#F8FAFC',
 
     text: '#102A43',
-    textSecondary: '#627D98',
-    muted: '#829AB1',
+    textSecondary: '#486580',
+    muted: '#5C7187',
 
-    border: '#E3EAF2',
+    border: '#D9E4ED',
 
     success: brand.success,
     warning: brand.warning,
@@ -25,7 +25,7 @@ export const lightTheme = {
     info: brand.info,
 
     tabBar: '#FFFFFF',
-    tabInactive: '#829AB1',
+    tabInactive: '#5C7187',
 
     overlay: 'rgba(7, 26, 44, 0.45)',
   },
@@ -64,17 +64,17 @@ export const darkTheme = {
     accent: '#F4B942',
 
     background: '#07131F',
-    surface: '#0E2030',
+    surface: '#102637',
     surface2: '#132A3D',
 
     text: '#F8FAFC',
     textSecondary: '#CBD5E1',
     muted: '#8CA0B3',
 
-    border: '#20384C',
+    border: '#2A465B',
 
     tabBar: '#0B1B29',
-    tabInactive: '#7890A4',
+    tabInactive: '#ABC1D1',
 
     overlay: 'rgba(0,0,0,0.65)',
   },

@@ -160,3 +160,79 @@ test('teacher decision requires current teacher and server acceptance',async()=>
  supabase.rpc=async()=>({error:{message:'REQUEST_ALREADY_DECIDED'}});
  await assert.rejects(service.decideParentRequest(args),/request_already_decided/);
 });
+function pointFixture(){
+ const {supabase,deps,session}=setup();
+ session.setActivePin({id,role:'parent'},'current');
+ const round={ok:true,active:true,round_id:'R',bus_id:'B',student_id:'S',school_id:'A',started_at:'2026-12-17T05:00:00Z'};
+ const point={school_id:'A',bus_id:'B',trip_event_id:'R',lat:31,lng:35,recorded_at:'2026-12-17T05:01:00Z'};
+ const query={select:()=>query,setHeader:(key,val)=>{assert.equal(key,'x-smart-bus-session');assert.equal(val,'current');return query},
+ eq:()=>query,gte:()=>query,order:()=>query,limit:()=>query,maybeSingle:async()=>({data:point})};
+ supabase.from=name=>{assert.equal(name,'bus_tracking_points');return query};
+ supabase.rpc=async(name,args)=>{assert.equal(name,'parent_active_tracking_round_v1');assert.equal(args.p_student_id,'S');return {data:round}};
+ const {parentPoint}=load('services/busService',deps);
+ return {read:()=>parentPoint(id,'S',round),round,point,session,supabase};
+}
+test('map: accepts matching active trip point',async()=>{
+ const f=pointFixture();assert.equal(await f.read(),f.point);
+});
+for(const [key,value] of Object.entries({bus_id:'other',school_id:'other',trip_event_id:'previous',recorded_at:'2026-12-16T05:00:00Z'})){
+ test('map: rejects mismatched '+key,async()=>{
+  const f=pointFixture();f.point[key]=value;assert.equal(await f.read(),null);
+ });
+}
+test('map: reject trip closed during fetch',async()=>{
+ const f=pointFixture();f.supabase.rpc=async()=>({data:{...f.round,active:false}});
+ assert.equal(await f.read(),null);
+});
+test('map: reject session changed during fetch',async()=>{
+ const f=pointFixture();f.supabase.rpc=async()=>{f.session.setActivePin({role:'parent',id},'new');return {data:f.round}};
+ assert.equal(await f.read(),null);
+});
+test('map: reject inactive trip before reading coordinates',async()=>{
+ const f=pointFixture();f.round.active=false;f.supabase.from=()=>assert.fail();
+ assert.equal(await f.read(),null);
+});
+test('GPS: remove delayed watch after trip stops and ignore stale events',async()=>{
+ const {rounds}=roundFixture(),watch=rounds.driverWatch();
+ let finish,valid,removed=0;
+ const started=watch.start(id,current=>{valid=current;return new Promise(r=>finish=r)});
+ watch.stop();finish(()=>removed++);await started;
+ assert.equal(valid(),false);assert.equal(removed,1);
+});
+test('GPS: a replacement watch survives a delayed old subscription',async()=>{
+ const {rounds,session}=roundFixture(),watch=rounds.driverWatch();
+ let resolve,valid,removed=[];
+ const old=watch.start(id,()=>new Promise(r=>resolve=r));
+ await watch.start(id,async current=>{valid=current;return ()=>removed.push('new')});
+ resolve(()=>removed.push('old'));await old;
+ assert.equal(valid(),true);assert.deepEqual(removed,['old']);
+ session.setActivePin(null);assert.equal(valid(),false);
+ watch.stop();watch.stop();assert.deepEqual(removed,['old','new']);
+});
+function fuelScreen(){
+ const f=roundFixture();
+ f.deps['./roundSession']=f.rounds;
+ return {...f,fuel:load('services/driverFuel',f.deps)};
+}
+test('fuel: Amman month and prior month boundary',()=>{
+ const {fuel}=fuelScreen(),day=new Date('2026-12-31T21:30:00Z');
+ assert.deepEqual(fuel.period(0,day),{p_from:'2027-01-01',p_to:'2027-01-01'});
+ assert.deepEqual(fuel.period(-1,day),{p_from:'2026-12-01',p_to:'2026-12-31'});
+ assert.equal(fuel.period(-1,new Date('2024-03-05')).p_to,'2024-02-29');
+});
+test('fuel: distinguish pending from zero and display server rounding',async()=>{
+ const {supabase,fuel}=fuelScreen();
+ const data={ok:true,rows:[{approved_distance_km:null}],estimated_liters:0,payable_amount:0,pending_count:1};
+ supabase.rpc=async(n,a)=>{assert.equal(n,'sb_driver_fuel_report_v1');assert.equal(a.p_token,'driver-token');return {data}};
+ assert.equal((await fuel.driverFuel(id,0)).liters,'—');
+ data.rows[0].approved_distance_km=0;
+ assert.equal((await fuel.driverFuel(id,0)).liters,'0.000');
+ data.estimated_liters='25.019';data.payable_amount='17.638';
+ assert.equal((await fuel.driverFuel(id,0)).payable,'17.638');
+});
+test('fuel: reject wrong driver and session switch',async()=>{
+ const {supabase,session,fuel}=fuelScreen();
+ await assert.rejects(fuel.driverFuel('other',0),/SESSION_NOT_FOUND/);
+ supabase.rpc=async()=>{session.setActivePin(null);return {data:{ok:true,rows:[]}}};
+ await assert.rejects(fuel.driverFuel(id,0),/SESSION_NOT_FOUND/);
+});

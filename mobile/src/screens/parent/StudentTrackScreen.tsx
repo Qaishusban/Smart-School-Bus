@@ -39,12 +39,8 @@ import {
 import {
   ParentTrackingChild,
   getParentTrackingChildren,
+  parentPoint,
 } from '../../services/busService';
-
-import {
-  subscribeToBusLocation,
-  subscribeToTrackingPoints,
-} from '../../services/trackingService';
 
 import {
   getParentRequests,
@@ -753,11 +749,6 @@ export default function StudentTrackScreen({
         );
 
         try {
-          console.log(
-            '[StudentTrack] AUTH USER:',
-            user
-          );
-
           const [
             rows,
             requestRows,
@@ -828,10 +819,7 @@ export default function StudentTrackScreen({
             );
           }
         } catch (error: any) {
-          console.log(
-            '[StudentTrack] LOAD ERROR:',
-            error
-          );
+          setChildren([]);
 
           setErrorMessage(
             error?.message ??
@@ -855,7 +843,8 @@ export default function StudentTrackScreen({
     );
 
   useEffect(() => {
-    load();
+    setChildren([]);
+    void load();
   }, [load]);
 
   /*
@@ -879,22 +868,29 @@ export default function StudentTrackScreen({
   useEffect(() => {
     if (!user?.id) return;
 
+    let cancelled=false;
+    let pending=false;
     const timer = setInterval(async () => {
+      if (cancelled || pending) return;
+      pending=true;
       try {
         const [rows, requestRows] = await Promise.all([
           getParentTrackingChildren(user.id),
           getParentRequests(user.id),
         ]);
 
+        if (cancelled) return;
         setChildren(rows);
         setParentRequests(requestRows);
         setStatusClock(new Date());
       } catch (error) {
-        console.log('[StudentTrack] FALLBACK SYNC ERROR:', error);
+        if (!cancelled) setChildren([]);
+      } finally {
+        pending=false;
       }
     }, 15000);
 
-    return () => clearInterval(timer);
+    return () => {cancelled=true;clearInterval(timer);};
   }, [user?.id]);
 
   /*
@@ -1082,102 +1078,30 @@ export default function StudentTrackScreen({
 
   /*
    * ========================================================
-   * Realtime للباص المحدد
-   * ========================================================
+   * The realtime socket cannot carry the PIN session header.
+   * Refresh only the selected trip, never subscribe by bus alone.
    */
+  const trackingRound = selectedChild?.trackingRound;
   useEffect(() => {
-    const busId =
-      selectedChild?.bus
-        ?.id;
+    const parentId=user?.id;
+    const studentId=selectedChild?.student?.id;
+    if (!parentId || !studentId || !trackingRound) return;
+    let cancelled=false;
+    let busy=false;
+    const timer=setInterval(async()=>{
+      if (busy) return;
+      busy=true;
+      const point=await parentPoint(parentId,studentId,trackingRound).catch(()=>null);
+      busy=false;
+      if (cancelled) return;
+      setChildren(rows=>rows.map(row=>
+        row.student.id===studentId && row.trackingRound===trackingRound
+          ? {...row,lastTrackingPoint:point} : row
+      ));
+    },5000);
+    return ()=>{cancelled=true;clearInterval(timer);};
+  },[user?.id,selectedChild?.student?.id,trackingRound]);
 
-    if (!busId) {
-      return;
-    }
-
-    const stopLive =
-      subscribeToBusLocation(
-        busId,
-        (nextLocation) => {
-          if (
-            !validCoordinate(
-              nextLocation.lat,
-              nextLocation.lng
-            )
-          ) {
-            return;
-          }
-
-          setChildren(
-            (current) =>
-              current.map(
-                (item) =>
-                  item.student
-                    ?.id ===
-                  selectedChild
-                    .student
-                    ?.id
-                    ? {
-                        ...item,
-
-                        liveLocation:
-                          nextLocation,
-                      }
-                    : item
-              )
-          );
-        }
-      );
-
-    const stopPoint =
-      subscribeToTrackingPoints(
-        busId,
-        (nextPoint) => {
-          if (
-            !validCoordinate(
-              nextPoint.lat,
-              nextPoint.lng
-            )
-          ) {
-            return;
-          }
-
-          setChildren(
-            (current) =>
-              current.map(
-                (item) =>
-                  item.student
-                    ?.id ===
-                  selectedChild
-                    .student
-                    ?.id
-                    ? {
-                        ...item,
-
-                        lastTrackingPoint:
-                          nextPoint,
-                      }
-                    : item
-              )
-          );
-        }
-      );
-
-    return () => {
-      stopLive?.();
-      stopPoint?.();
-    };
-  }, [
-    selectedChild?.bus
-      ?.id,
-    selectedChild?.student
-      ?.id,
-  ]);
-
-  /*
-   * ========================================================
-   * تحريك الكاميرا للباص
-   * ========================================================
-   */
   const locateBus =
     useCallback(() => {
       if (

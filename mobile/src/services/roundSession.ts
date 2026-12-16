@@ -47,3 +47,28 @@ export function roster(data:any,legacy:DriverRouteStudent[]):DriverRouteStudent[
      instruction_note:old?.instruction_note??null,is_excluded:row.is_excluded===true};
  });
 }
+
+// A native subscription can resolve after logout, unmount or a vehicle change.
+export function driverWatch() {
+  let generation=0;
+  let release:(()=>void)|undefined;
+  function stop(){
+    generation++;
+    const old=release;
+    release=undefined;
+    old?.();
+  }
+  async function start(driverId:string, register:(current:()=>boolean)=>Promise<()=>void>){
+    stop();
+    const version=generation;
+    const token=pinFor('driver',driverId);
+    function current(){
+      if(version!==generation)return false;
+      try{return pinFor('driver',driverId)===token;}catch{return false;}
+    }
+    const remove=await register(current);
+    if(!current())remove();
+    else release=remove;
+  }
+  return {start,stop};
+}

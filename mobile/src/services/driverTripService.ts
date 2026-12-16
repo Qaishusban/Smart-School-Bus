@@ -1,3 +1,4 @@
+import {pinFor} from './liveSession';
 import {beginRound,finishRound,roundAction,driverRpc,restore,roster} from './roundSession';
 import { supabase } from '../lib/supabase';
 
@@ -571,8 +572,10 @@ function excludedForMode(
 /* -------------------------------------------------------------------------- */
 
 export async function getDriverRouteStudents(routeId:string,options?:{tripMode?:DriverTripMode;attendanceSince?:string|null;busId?:string|null}){
+  const token=pinFor('driver');
   const r=await restore(undefined,options?.busId,routeId);
   const old=await legacyStudents(routeId,options).catch(err=>{if(!r.active)throw err;return []});
+  if(pinFor('driver')!==token) throw Error('SESSION_CHANGED');
   return roster(r,old);
 }
 
@@ -614,6 +617,7 @@ async function legacyStudents(
         'route_students'
       )
       .select('*')
+      .setHeader('x-smart-bus-session',pinFor('driver'))
       .eq(
         'route_id',
         routeId
@@ -662,6 +666,7 @@ async function legacyStudents(
         'students'
       )
       .select('*')
+      .setHeader('x-smart-bus-session',pinFor('driver'))
       .in(
         'id',
         studentIds

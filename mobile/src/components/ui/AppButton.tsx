@@ -43,9 +43,17 @@ export default function AppButton({
   return (
     <Pressable
       disabled={disabled || loading}
+      accessibilityRole="button"
+      accessibilityState={{disabled: disabled || loading, busy:loading}}
       onPress={onPress}
       style={({ pressed }) => ({
         minHeight: 52,
+        transform: [{scale: pressed ? 0.985 : 1}],
+        shadowColor: theme.colors.primary,
+        shadowOpacity: pressed || disabled ? 0 : 0.12,
+        shadowRadius: 8,
+        shadowOffset: {width:0,height:4},
+        elevation: pressed || disabled ? 0 : 2,
         borderRadius: theme.radius.md,
         backgroundColor,
         alignItems: 'center',
