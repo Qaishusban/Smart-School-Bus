@@ -1,3 +1,4 @@
+import {pinFor} from './liveSession';
 import {driverRpc} from './roundSession';
 import { supabase } from '../lib/supabase';
 
@@ -139,172 +140,6 @@ export async function getDriverProfile(
 
 /* -------------------------------------------------------------------------- */
 /* Bus                                                                        */
-/* -------------------------------------------------------------------------- */
-
-async function getDriverBus(
-  driver: AnyRow | null,
-  loginBusId?: string | null,
-  loginBusNumber?: string | null
-): Promise<AnyRow | null> {
-  if (loginBusId) {
-    const byId =
-      await getOne(
-        'buses',
-        'id',
-        loginBusId
-      );
-
-    if (byId) {
-      return byId;
-    }
-  }
-
-  if (driver?.bus_id) {
-    const byId =
-      await getOne(
-        'buses',
-        'id',
-        driver.bus_id
-      );
-
-    if (byId) {
-      return byId;
-    }
-
-    const byNumber =
-      await getOne(
-        'buses',
-        'bus_number',
-        String(
-          driver.bus_id
-        )
-      );
-
-    if (byNumber) {
-      return byNumber;
-    }
-  }
-
-  if (loginBusNumber) {
-    const byNumber =
-      await getOne(
-        'buses',
-        'bus_number',
-        loginBusNumber
-      );
-
-    if (byNumber) {
-      return byNumber;
-    }
-  }
-
-  if (driver?.bus_number) {
-    const byNumber =
-      await getOne(
-        'buses',
-        'bus_number',
-        String(
-          driver.bus_number
-        )
-      );
-
-    if (byNumber) {
-      return byNumber;
-    }
-  }
-
-  if (driver?.id) {
-    const mainBus =
-      await getOne(
-        'buses',
-        'main_driver_id',
-        driver.id
-      );
-
-    if (mainBus) {
-      return mainBus;
-    }
-
-    const backupBus =
-      await getOne(
-        'buses',
-        'backup_driver_id',
-        driver.id
-      );
-
-    if (backupBus) {
-      return backupBus;
-    }
-  }
-
-  return null;
-}
-
-/* -------------------------------------------------------------------------- */
-/* Route                                                                      */
-/* -------------------------------------------------------------------------- */
-
-async function getDriverRoute(
-  driver: AnyRow | null,
-  bus: AnyRow | null
-): Promise<AnyRow | null> {
-  if (bus?.id) {
-    try {
-      const {
-        data,
-        error,
-      } =
-        await supabase
-          .from('routes')
-          .select('*')
-          .eq(
-            'bus_id',
-            bus.id
-          )
-          .order(
-            'created_at',
-            {
-              ascending:
-                false,
-            }
-          )
-          .limit(1)
-          .maybeSingle();
-
-      if (
-        !error &&
-        data
-      ) {
-        return data;
-      }
-
-      if (error) {
-        console.log(
-          '[driver] routes by bus:',
-          error.message
-        );
-      }
-    } catch (error) {
-      console.log(
-        '[driver] routes by bus exception:',
-        error
-      );
-    }
-  }
-
-  if (driver?.route_id) {
-    return await getOne(
-      'routes',
-      'id',
-      driver.route_id
-    );
-  }
-
-  return null;
-}
-
-/* -------------------------------------------------------------------------- */
-/* School                                                                     */
 /* -------------------------------------------------------------------------- */
 
 async function getDriverSchool(
@@ -865,6 +700,7 @@ export async function getDriverDashboard(
     );
   }
 
+  const session=pinFor('driver',driverId);
   const driver =
     await getDriverProfile(
       driverId
@@ -874,20 +710,30 @@ export async function getDriverDashboard(
   if(cfg.driver_id!==driverId||(schoolId&&cfg.school_id!==schoolId))throw Error('ROUND_CONTEXT_CHANGED');
   const act=cfg.active_round;
   const opts=cfg.options??await driverRpc('driver_round_options_v2',{},driverId);
-  const buses:any[]=opts.buses??[];
-  const chosen=buses.find(x=>x.bus_id===(act.trip?.bus_id??busId))??buses.find(x=>x.bus_number===busNumber)??buses[0];
-  const bus=chosen?{...chosen,id:chosen.bus_id,school_id:opts.school_id}:await getDriverBus(driver,busId,busNumber);
-  const next=chosen&&!act.active&&cfg.round_engine_v2_enabled===true?await driverRpc('driver_next_bus_round_v1',{p_bus_id:chosen.bus_id},driverId):null;
-  const options:any[]=opts.routes??[];
-  const selected=options.find(x=>x.route_id===(act.trip?.route_id??next?.route_id))??options.find(x=>x.bus_id===bus?.id);
-  const route=selected?{...selected,id:selected.route_id,name:selected.route_name,school_id:opts.school_id}:await getDriverRoute(driver,bus);
-  if(bus?.id){
-    const detail=await getOne('buses','id',bus.id);
-    if(detail?.school_id===cfg.school_id)Object.assign(bus,detail);
+  if(opts.school_id!==cfg.school_id||opts.driver_id!==driverId)throw Error('ROUND_CONTEXT_CHANGED');
+  const active=act.active?act.trip:null;
+  if(act.active&&(!active?.bus_id||!active.route_id||active.driver_id!==driverId||active.school_id!==cfg.school_id)){
+    throw Error('ROUND_CONTEXT_CHANGED');
   }
-  if(route?.id){
+  const buses:any[]=opts.buses??[];
+  // A restored round may use a replacement bus outside the default assignments.
+  const chosen=active
+    ? buses.find(x=>x.bus_id===active.bus_id)??{bus_id:active.bus_id}
+    : buses.find(x=>x.bus_id===busId)??buses.find(x=>busNumber!=null&&String(x.bus_number)===String(busNumber))??buses[0];
+  const bus=chosen?{...chosen,id:chosen.bus_id,school_id:cfg.school_id}:null;
+  const next=bus&&!active&&cfg.round_engine_v2_enabled===true
+    ?await driverRpc('driver_next_bus_round_v1',{p_bus_id:bus.id},driverId):null;
+  const options:any[]=(opts.routes??[]).filter((x:any)=>bus&&x.bus_id===bus.id);
+  const expected=active?.route_id??next?.route_id;
+  const selected=expected?options.find(x=>x.route_id===expected)??{route_id:expected}:options[0];
+  const route=selected?{...selected,id:selected.route_id,name:selected.route_name,school_id:cfg.school_id}:null;
+  if(bus){
+    const detail=await getOne('buses','id',bus.id);
+    if(detail?.school_id===cfg.school_id&&detail?.id===bus.id)Object.assign(bus,detail);
+  }
+  if(route){
     const detail=await getOne('routes','id',route.id);
-    if(detail?.school_id===cfg.school_id)Object.assign(route,detail);
+    if(detail?.school_id===cfg.school_id&&detail?.id===route.id)Object.assign(route,detail);
   }
   const [
     school,
@@ -898,7 +744,7 @@ export async function getDriverDashboard(
         driver,
         bus,
         route,
-        schoolId
+        cfg.school_id
       ),
 
       getRouteTeacher(
@@ -948,6 +794,7 @@ export async function getDriverDashboard(
       Promise.resolve(act.trip?.event??null),
     ]);
 
+  if(pinFor('driver',driverId)!==session)throw Error('SESSION_CHANGED');
   return {
     driver,
     school,

@@ -301,3 +301,30 @@ test('Actual PostgREST client projects admin map and parent queries without prot
  }
  }finally{global.fetch=original}
 });
+test('Reject stale explicit session before sending a request and discard replies after logout',async()=>{
+ const t=load('lib/sessionTransport',{}),send=t.tableFetch('https://test.invalid');
+ const old=global.fetch,url='https://test.invalid/rest/v1/students';
+ try{
+ let calls=0;
+ global.fetch=async()=>{calls++;t.bindSession();return new Response('[]')};
+ t.bindSession('new');
+ await assert.rejects(send(url,{headers:{'x-smart-bus-session':'old'}}),/SESSION_CHANGED/);
+ assert.equal(calls,0);
+ await assert.rejects(send(url),/SESSION_CHANGED/);
+ assert.equal(calls,1);
+ }finally{global.fetch=old}
+});
+test('Active replacement bus and route take priority over login defaults, no cross-school restore',async()=>{
+ const f=roundFixture(),{getDriverDashboard}=load('services/driverService',f.deps);
+ const trip={driver_id:id,school_id:'A',bus_id:'replacement',route_id:'original',event:{id:'ongoing'}};
+ const options={ok:true,school_id:'A',driver_id:id,buses:[{bus_id:'bus'}],routes:[{bus_id:'bus',route_id:'different'}]};
+ f.supabase.rpc=async name=>{
+ assert.equal(name,'driver_round_configuration_v2');
+ return {data:{...options,options,active_round:{active:true,trip},round_engine_v2_enabled:true}};
+ };
+ f.supabase.from=t=>{const q={eq:()=>q,select:()=>q,limit:()=>q,order:()=>q,maybeSingle:()=>({data:null}),data:[]};return q};
+ const d=await getDriverDashboard({...f.context,schoolId:'A'});
+ assert.equal(d.bus.id,'replacement');assert.equal(d.route.id,'original');assert.equal(d.activeTrip.id,'ongoing');
+ trip.school_id='B';
+ await assert.rejects(getDriverDashboard({...f.context,schoolId:'A'}),/CONTEXT_CHANGED/);
+});

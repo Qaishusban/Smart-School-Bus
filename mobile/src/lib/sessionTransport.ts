@@ -20,6 +20,8 @@ export function tableFetch(base:string):typeof fetch {
    if(!table)return fetch(input,init);
    const token=session;
    const headers=new Headers(init?.headers);
+   const supplied=headers.get('x-smart-bus-session');
+   if(supplied!==null&&supplied!==token)throw Error('SESSION_CHANGED');
    if(token)headers.set('x-smart-bus-session',token);
    const cols=(token?pinColumns:staff)[table];
    if(typeof cols==='string'&&url.searchParams.get('select')==='*')url.searchParams.set('select',cols);

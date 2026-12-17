@@ -802,7 +802,8 @@ export default function DriverMapScreen({
         mode:
           DriverTripMode,
         since:
-          string | null
+          string | null,
+        assignedBus: string | null = busId ?? null
       ) => {
         const rows =
           await getDriverRouteStudents(
@@ -814,9 +815,7 @@ export default function DriverMapScreen({
               attendanceSince:
                 since,
 
-              busId:
-                busId ??
-                null,
+              busId:assignedBus,
             }
           );
 
@@ -919,7 +918,8 @@ export default function DriverMapScreen({
               info.mode ??
                 tripMode,
 
-              info.startedAt
+              info.startedAt,
+              resolvedBusId
             );
           }
 
