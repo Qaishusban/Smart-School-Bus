@@ -1,0 +1,7 @@
+name: Android 60 internal testing
+jobs:
+  play_internal:
+    type: submit
+    params:
+      build_id: 498bcb24-ee9f-412b-804c-f199857e22fe
+      profile: qa_internal

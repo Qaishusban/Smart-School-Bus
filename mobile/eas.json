@@ -35,6 +35,12 @@
     }
   },
   "submit": {
-    "production": {}
+    "production": {},
+    "qa_internal": {
+      "android": {
+        "track": "internal",
+        "releaseStatus": "completed"
+      }
+    }
   }
 }
