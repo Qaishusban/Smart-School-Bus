@@ -165,7 +165,7 @@ export async function getDriverRouteStudentsSnapshot(args: {
   if (!routeId) return [];
 
   const active=await restore(undefined,busId,routeId);
-  if(active.active)return roster(active,[]).map(row=>{
+  if(active.active&&active.roster_source!=='legacy')return roster(active,[]).map(row=>{
     const status=normalizeDriverAttendanceStatus(row.latest_status);
     return {...row,pickup_time:null,dropoff_time:null,latest_attendance:status?{status,created_at:row.latest_status_at}:null,normalized_status:status,instruction:null,is_excused:row.is_excluded,parent:null,category:resolveCategory(status,row.is_excluded)};
   });

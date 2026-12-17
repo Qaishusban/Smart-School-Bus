@@ -22,6 +22,13 @@ const coords=(p?:DriverTripPosition|null)=>({p_lat:p?.latitude??null,p_lng:p?.lo
 export async function beginRound(c:DriverTripContext,p?:DriverTripPosition|null){
  const current=await restore(c.driverId,c.busId,c.routeId);
  if(current.active)return current.trip.event;
+ const cfg=await driverRpc('driver_round_configuration_v2',{},c.driverId);
+ if(cfg.driver_id!==c.driverId||(c.schoolId&&cfg.school_id!==c.schoolId)||cfg.active_round?.active)throw Error('ROUND_CONTEXT_CHANGED');
+ if(cfg.effective_engine==='legacy'&&cfg.round_engine_v2_enabled===false){
+   const r=await driverRpc('driver_trip_event_v1',{p_action:'start',p_bus_id:c.busId,p_route_id:c.routeId,p_trip_mode:c.tripMode??ammanMode(),...coords(p)},c.driverId);
+   return r.event;
+ }
+ if(cfg.round_engine_v2_enabled!==true)throw Error('ROUND_CONFIGURATION_REQUIRED');
  const next=await driverRpc('driver_next_bus_round_v1',{p_bus_id:c.busId},c.driverId);
  if(!next.has_next&&next.reason!=='NO_CONFIGURED_GROUPS')throw Error(next.reason||'NO_NEXT_ROUND');
  if(next.route_id&&next.route_id!==c.routeId)throw Error('NEXT_ROUTE_CHANGED');
@@ -35,12 +42,18 @@ export async function roundAction(c:DriverTripContext,name:string,args:Record<st
  return driverRpc(name,{...args,p_round_id:round.round_id},c.driverId);
 }
 export async function finishRound(c:DriverTripContext,p?:DriverTripPosition|null){
- const res=await roundAction(c,'driver_end_round_v2',coords(p));return res.event;
+ const r=await restore(c.driverId,c.busId,c.routeId);
+ if(!r.active)throw Error('ROUND_NOT_ACTIVE');
+ const res=r.snapshot_created===false&&r.roster_source==='legacy'
+   ?await driverRpc('driver_trip_event_v1',{p_action:'end',p_bus_id:c.busId,p_route_id:r.trip.route_id,p_trip_mode:r.trip.trip_mode,...coords(p)},c.driverId)
+   :await driverRpc('driver_end_round_v2',{p_round_id:r.round_id,...coords(p)},c.driverId);
+ return res.event;
 }
 export function roster(data:any,legacy:DriverRouteStudent[]):DriverRouteStudent[]{
  if(!data.active)return legacy;
  return data.students.map((row:any)=>{
    const old=legacy.find(x=>x.student_id===row.student_id);
+   if(data.roster_source==='legacy')return {...old,student_id:row.student_id,route_id:data.trip.route_id,route_student_id:old?.route_student_id??row.student_id,student:old?.student??{id:row.student_id},latest_status:row.status??null,latest_status_at:row.updated_at??null,is_excluded:old?.is_excluded??false};
    return {...old,route_student_id:old?.route_student_id??row.student_id,route_id:data.trip.route_id,student_id:row.student_id,
      order_index:row.order_index,student:{...old?.student,...row,id:row.student_id},parent_id:old?.parent_id??null,parent_name:old?.parent_name??null,parent_phone:old?.parent_phone??null,
      latest_status:row.attendance_status??null,latest_status_at:row.attendance_at??null,instruction_status:row.exclusion_reason??null,

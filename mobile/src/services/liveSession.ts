@@ -1,3 +1,4 @@
+import {bindSession} from '../lib/sessionTransport';
 import { supabase } from '../lib/supabase';
 import type {AppUser} from '../types/auth';
 
@@ -5,6 +6,7 @@ let active: {role:string; id:string; token:string} | null = null;
 
 export function setActivePin(user:AppUser|null, token?:string) {
   active = user && token ? {role:user.role,id:user.id,token} : null;
+  bindSession(active?.token);
 }
 
 export function pinFor(role:string, id?:string|null) {

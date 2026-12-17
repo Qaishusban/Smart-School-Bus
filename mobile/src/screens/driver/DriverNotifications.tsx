@@ -9,7 +9,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../hooks/useAuth';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useLanguage } from '../../i18n/LanguageContext';
-import { getDriverDashboard } from '../../services/driverService';
+import {driverRpc} from '../../services/roundSession';
+import {pinFor} from '../../services/liveSession';
 import {
   DriverNotificationItem,
   getDriverNotifications,
@@ -124,30 +125,23 @@ export default function DriverNotifications() {
   const driverId = user?.id ?? null;
 
   const load = useCallback(async (spinner = true) => {
-    if (!driverId) { setLoading(false); return; }
+    if (!user || !driverId) { setLoading(false); return; }
     if (spinner) setLoading(true);
     try {
-      const dashboard = await getDriverDashboard({
-        driverId,
-        schoolId: user?.school_id ?? null,
-        busId: user?.bus_id ?? null,
-        busNumber: user?.bus_number ?? null,
-      });
-      const rows = await getDriverNotifications({
-        driverId,
-        schoolId: dashboard?.school?.id ?? user?.school_id ?? null,
-        busId: dashboard?.bus?.id ?? user?.bus_id ?? null,
-        routeId: dashboard?.route?.id ?? null,
-        limit: 200,
-      });
-      setNotifications(rows);
-    } catch (error: any) {
-      Alert.alert(isRTL ? 'تعذر تحميل التنبيهات' : 'Unable to Load Alerts', String(error?.message ?? error));
+      const session=pinFor('driver',driverId);
+      const opts=await driverRpc('driver_round_options_v2',{},driverId);
+      if(opts.driver_id!==driverId||opts.school_id!==user?.school_id)throw Error('SESSION_CHANGED');
+      const bus=opts.buses.find((x:any)=>x.bus_id===user.bus_id)??opts.buses.find((x:any)=>x.bus_number===user.bus_number)??opts.buses[0];
+      const route=opts.routes.find((x:any)=>x.bus_id===bus?.bus_id&&x.route_id===user.route_id)??opts.routes.find((x:any)=>x.bus_id===bus?.bus_id);
+      const rows=await getDriverNotifications({driverId,schoolId:opts.school_id,busId:bus?.bus_id??null,routeId:route?.route_id??null,limit:200});
+      if(pinFor('driver',driverId)===session)setNotifications(rows);
+    } catch {
+      Alert.alert(isRTL?'تعذر تحميل التنبيهات':'Unable to Load Alerts',isRTL?'تحقق من الاتصال والجلسة ثم اسحب للتحديث.':'Check your connection and session, then pull to refresh.');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [driverId, user?.school_id, user?.bus_id, user?.bus_number, isRTL]);
+  }, [driverId, user?.school_id, user?.bus_id, user?.bus_number, user?.route_id, isRTL]);
 
   useEffect(() => { void load(); }, [load]);
 

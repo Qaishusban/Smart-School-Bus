@@ -1,4 +1,4 @@
-import {driverRpc,restore} from './roundSession';
+import {driverRpc} from './roundSession';
 import { supabase } from '../lib/supabase';
 
 export type AnyRow =
@@ -381,7 +381,7 @@ async function getRouteStudents(
           routeId
         )
         .order(
-          'created_at',
+          'order_index',
           {
             ascending:
               true,
@@ -450,9 +450,8 @@ async function getStudents(
       return [];
     }
 
-    return uniqueRows(
-      data ?? []
-    );
+    const byId = new Map((data??[]).map(row=>[row.id,row]));
+    return ids.map(key=>byId.get(key)).filter(Boolean) as AnyRow[];
   } catch (error) {
     console.log(
       '[driver] students exception:',
@@ -866,25 +865,30 @@ export async function getDriverDashboard(
     );
   }
 
-  console.log(
-    '[driver] dashboard load:',
-    driverId
-  );
-
   const driver =
     await getDriverProfile(
       driverId
     );
 
-  const opts=await driverRpc('driver_round_options_v2',{},driverId);
-  const act=await restore(driverId);
+  const cfg=await driverRpc('driver_round_configuration_v2',{},driverId);
+  if(cfg.driver_id!==driverId||(schoolId&&cfg.school_id!==schoolId))throw Error('ROUND_CONTEXT_CHANGED');
+  const act=cfg.active_round;
+  const opts=cfg.options??await driverRpc('driver_round_options_v2',{},driverId);
   const buses:any[]=opts.buses??[];
   const chosen=buses.find(x=>x.bus_id===(act.trip?.bus_id??busId))??buses.find(x=>x.bus_number===busNumber)??buses[0];
   const bus=chosen?{...chosen,id:chosen.bus_id,school_id:opts.school_id}:await getDriverBus(driver,busId,busNumber);
-  const next=chosen&&!act.active?await driverRpc('driver_next_bus_round_v1',{p_bus_id:chosen.bus_id},driverId):null;
+  const next=chosen&&!act.active&&cfg.round_engine_v2_enabled===true?await driverRpc('driver_next_bus_round_v1',{p_bus_id:chosen.bus_id},driverId):null;
   const options:any[]=opts.routes??[];
   const selected=options.find(x=>x.route_id===(act.trip?.route_id??next?.route_id))??options.find(x=>x.bus_id===bus?.id);
   const route=selected?{...selected,id:selected.route_id,name:selected.route_name,school_id:opts.school_id}:await getDriverRoute(driver,bus);
+  if(bus?.id){
+    const detail=await getOne('buses','id',bus.id);
+    if(detail?.school_id===cfg.school_id)Object.assign(bus,detail);
+  }
+  if(route?.id){
+    const detail=await getOne('routes','id',route.id);
+    if(detail?.school_id===cfg.school_id)Object.assign(route,detail);
+  }
   const [
     school,
     teacher,
@@ -943,36 +947,6 @@ export async function getDriverDashboard(
 
       Promise.resolve(act.trip?.event??null),
     ]);
-
-  console.log(
-    '[driver] dashboard ready:',
-    {
-      driver:
-        driver?.full_name ??
-        driver?.name ??
-        null,
-
-      bus:
-        bus?.bus_number ??
-        null,
-
-      route:
-        route?.name ??
-        route?.route_name ??
-        null,
-
-      students:
-        students.length,
-
-      attendance:
-        latestAttendance.length,
-
-      live:
-        Boolean(
-          latestLocation
-        ),
-    }
-  );
 
   return {
     driver,

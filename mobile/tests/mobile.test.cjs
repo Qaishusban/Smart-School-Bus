@@ -17,6 +17,7 @@ function setup(){
  const notifications={getPermissionsAsync:async()=>({status:'granted'}),setNotificationHandler(){},getExpoPushTokenAsync:async()=>({data:'mock'}),clearLastNotificationResponseAsync:async()=>{},getLastNotificationResponseAsync:async()=>({notification:{request:{identifier:'one',content:{data:{role:'teacher'}}}}})};
  const ref={isReady:()=>true,getRootState:()=>({routeNames:['RoleSelection']}),dispatch:x=>history.push(x)};
  const deps={'../lib/supabase':{supabase},'expo-constants':{expoConfig:{extra:{eas:{projectId:'test'}},ios:{buildNumber:'20'}}},'expo-secure-store':{setItemAsync:async(k,v)=>store.set(k,v),getItemAsync:async k=>store.get(k),deleteItemAsync:async k=>store.delete(k)},'expo-crypto':{getRandomBytesAsync:async n=>require('node:crypto').randomBytes(n)},'expo-notifications':notifications,'react-native':{Platform:{OS:'ios'}},'@react-navigation/native':{CommonActions:{navigate:x=>x},createNavigationContainerRef:()=>ref}};
+ deps['../lib/sessionTransport']=load('lib/sessionTransport',{});
  const session=deps['./liveSession']=load('services/liveSession',deps);
  const nav=deps['../navigation/navigationRef']=load('navigation/navigationRef',deps);
  const push=load('services/pushNotificationService',deps);
@@ -119,6 +120,7 @@ test('start uses assigned group and direction from server',async()=>{
  supabase.rpc=async(name,args)=>{
   assert.equal(args.p_token,'driver-token');
   if(name==='driver_restore_round_v2')return {data:{ok:true,active:false}};
+  if(name==='driver_round_configuration_v2')return {data:{ok:true,driver_id:id,school_id:context.schoolId,round_engine_v2_enabled:true}};
   if(name==='driver_next_bus_round_v1')return {data:{ok:true,has_next:true,route_id:'route',group_id:'G',round_direction:'to_home',round_period:'afternoon'}};
   assert.equal(name,'driver_start_round_v2');
   assert.equal(args.p_group_id,'G');assert.equal(args.p_round_period,'afternoon');
@@ -235,4 +237,67 @@ test('fuel: reject wrong driver and session switch',async()=>{
  await assert.rejects(fuel.driverFuel('other',0),/SESSION_NOT_FOUND/);
  supabase.rpc=async()=>{session.setActivePin(null);return {data:{ok:true,rows:[]}}};
  await assert.rejects(fuel.driverFuel(id,0),/SESSION_NOT_FOUND/);
+});
+
+test('Legacy school uses scoped trip events and never calls next v2',async()=>{
+ const {rounds,supabase,context}=roundFixture();
+ supabase.rpc=async(name,args)=>{
+ if(name==='driver_restore_round_v2')return {data:{ok:true,active:false}};
+ if(name==='driver_round_configuration_v2')return {data:{ok:true,driver_id:id,school_id:context.schoolId,round_engine_v2_enabled:false,effective_engine:'legacy'}};
+ assert.equal(name,'driver_trip_event_v1');assert.equal(args.p_action,'start');
+ return {data:{ok:true,event:{id:'legacy'}}};
+ };
+ assert.equal((await rounds.beginRound(context)).id,'legacy');
+});
+test('Protected columns excluded, session scoped to project and cleared on sign-out',async()=>{
+ const transport=load('lib/sessionTransport',{}), send=transport.tableFetch('https://test.invalid');
+ const original=global.fetch;
+ global.fetch=async(url,options)=>({url,headers:new Headers(options?.headers)});
+ try{
+ for(const table of ['teachers','drivers','parents']){
+ const url='https://test.invalid/rest/v1/'+table+'?select=*&school_id=eq.QA';
+ const r=await send(url);
+ assert.ok(r.url.includes('school_id=eq.QA'));assert.match(r.url,/full_name/);assert.doesNotMatch(r.url,/pin|password|token|\*/);
+ }
+ transport.bindSession('demo');
+ for(const url of ['https://test.invalid.evil/rest/v1/students','https://test.invalid/auth/v1/token','https://test.invalid/rest/v1/rpc/pin_login']){
+ assert.equal((await send(url)).headers.get('x-smart-bus-session'),null);
+ }
+ const address='https://test.invalid/rest/v1/students';
+ assert.equal((await send(address)).headers.get('x-smart-bus-session'),'demo');
+ transport.bindSession();
+ assert.equal((await send(address)).headers.get('x-smart-bus-session'),null);
+ }finally{global.fetch=original}
+});
+test('Driver dashboard resolves assigned bus, route, plate and school with engine off',async()=>{
+ const f=roundFixture();
+ const {getDriverDashboard}=load('services/driverService',f.deps);
+ const options={ok:true,school_id:'A',driver_id:id,buses:[{bus_id:'bus',bus_number:'3'}],routes:[{bus_id:'bus',route_id:'route',route_name:'R'}]};
+ f.supabase.rpc=async name=>{
+ if(name==='driver_round_configuration_v2')return {data:{...options,active_round:{active:false},round_engine_v2_enabled:false}};
+ assert.equal(name,'driver_round_options_v2');return {data:options}
+ };
+ const rows={drivers:{id,school_id:'A'},buses:{id:'bus',school_id:'A',plate_number:'QA'},schools:{id:'A',name:'QA Connect 1612'},routes:{id:'route',school_id:'A',name:'R'}};
+ f.supabase.from=t=>{const q={eq:()=>q,select:()=>q,limit:()=>q,order:()=>q,maybeSingle:()=>({data:rows[t]}),data:[]};return q};
+ const d=await getDriverDashboard({...f.context,schoolId:'A'});
+ assert.equal(d.school.name,'QA Connect 1612');assert.equal(d.bus.plate_number,'QA');assert.equal(d.route.id,'route');
+ await assert.rejects(getDriverDashboard({...f.context,schoolId:'other'}),/CONTEXT_CHANGED/);
+});
+test('Actual PostgREST client projects admin map and parent queries without protected fields',async()=>{
+ const transport=load('lib/sessionTransport',{}),original=global.fetch;
+ const seen=[];
+ global.fetch=async(input,init)=>{
+  const url=new URL(input),table=url.pathname.split('/').pop();
+  seen.push([table,url.searchParams.get('select'),url.searchParams.get('school_id')]);
+  return new Response(JSON.stringify(table==='schools'?{id:'A'}:[]),{status:200,headers:{'content-type':'application/json'}});
+ };
+ try{
+ const supabase=require('@supabase/supabase-js').createClient('https://test.invalid','mock',{global:{fetch:transport.tableFetch('https://test.invalid')},auth:{persistSession:false,autoRefreshToken:false}});
+ const service=load('services/adminPremiumService',{'../lib/supabase':{supabase}});
+ await service.getAdminMapData('A');await service.listAdminRows('parents','A');
+ for(const name of ['parents','teachers']){
+ const [,fields,scope]=seen.find(([table])=>table===name);
+ assert.equal(scope,'eq.A');assert.match(fields,/full_name/);assert.doesNotMatch(fields,/\*|password|token|pin/);
+ }
+ }finally{global.fetch=original}
 });

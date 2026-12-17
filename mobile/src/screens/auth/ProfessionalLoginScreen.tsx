@@ -1,3 +1,4 @@
+import {BrandLift} from '../../components/TransitLine';
 import * as SecureStore from 'expo-secure-store';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import React, {
@@ -493,7 +494,7 @@ export default function ProfessionalLoginScreen({
               styles.brandSection
             }
           >
-            <View
+            <BrandLift><View
               style={
                 styles.logoBackdrop
               }
@@ -503,7 +504,7 @@ export default function ProfessionalLoginScreen({
                 resizeMode="contain"
                 style={styles.logo}
               />
-            </View>
+            </View></BrandLift>
 
             <View
               style={[

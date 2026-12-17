@@ -1,3 +1,4 @@
+import {tableFetch} from './sessionTransport';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import 'react-native-url-polyfill/auto';
 import { createClient } from '@supabase/supabase-js';
@@ -15,6 +16,7 @@ export const supabase = createClient(
   supabaseUrl ?? '',
   supabaseAnonKey ?? '',
   {
+    global:{fetch:tableFetch(supabaseUrl??'')},
     auth: {
       storage: AsyncStorage,
       persistSession: true,

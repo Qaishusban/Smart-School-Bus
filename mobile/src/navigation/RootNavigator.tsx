@@ -1,3 +1,4 @@
+import TransitLine from '../components/TransitLine';
 import React, {
   useCallback,
   useState,
@@ -94,6 +95,8 @@ export default function RootNavigator() {
   ] =
     useState(false);
 
+  const [screen,setScreen]=useState('');
+  const changed=()=>{setScreen(navigationRef.getCurrentRoute()?.name??'');flushPendingNotificationNavigation()};
   const finishSplash =
     useCallback(
       () => {
@@ -128,13 +131,14 @@ export default function RootNavigator() {
   }
 
   return (
+    <View style={{flex:1}}>
     <NavigationContainer
       ref={
         navigationRef
       }
-      onStateChange={flushPendingNotificationNavigation}
+      onStateChange={changed}
       onReady={() => {
-        flushPendingNotificationNavigation();
+        changed();
       }}
     >
       {!user ? (
@@ -217,6 +221,8 @@ export default function RootNavigator() {
         <AdminNavigator />
       )}
     </NavigationContainer>
+    {!/Map|Tracking|Camera|Navigation/i.test(screen)&&<TransitLine login={!user}/>}
+    </View>
   );
 }
 

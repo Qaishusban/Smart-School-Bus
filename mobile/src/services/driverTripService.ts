@@ -1710,6 +1710,11 @@ export async function notifyStudentEta(
     return null;
   }
 
+  const r=await restore(context.driverId,context.busId,context.routeId);
+  if(r.active&&r.snapshot_created===false&&r.roster_source==='legacy'){
+    if(!item.parent_id||!r.students.some((x:any)=>x.student_id===item.student_id))return null;
+    return sendTargetedStudentNotification(context,{studentId:item.student_id,parentId:item.parent_id,type,etaMinutes:minutes,studentName:item.student?.full_name});
+  }
   return roundAction(context,'driver_notify_round_eta_v2',{p_student_id:item.student_id,p_eta_minutes:minutes});
 }
 
@@ -1733,6 +1738,19 @@ export async function setDriverStudentStatus(
       string | null;
   }
 ) {
+  const r=await restore(context.driverId,context.busId,context.routeId);
+  if(r.active&&r.snapshot_created===false&&r.roster_source==='legacy'){
+    const row=r.students.find((x:any)=>x.student_id===args.studentId);
+    if(!row||!r.round_id||r.round_id!==r.trip.trip_id||context.schoolId&&context.schoolId!==r.trip.school_id)throw Error('ROUND_CONTEXT_CHANGED');
+    if(row.status===args.status)return row;
+    const {data,error}=await supabase.from('bus_attendance').insert({
+      school_id:r.trip.school_id,driver_id:context.driverId,student_id:args.studentId,bus_id:r.trip.bus_id,
+      bus_number:args.busNumber??null,route_id:r.trip.route_id,trip_event_id:r.round_id,status:args.status,
+      trip_period:r.trip.trip_mode==='to_home'?'afternoon':'morning',source:'smart_bus'
+    }).setHeader('x-smart-bus-session',pinFor('driver',context.driverId)).select('id,student_id,status,created_at').single();
+    if(error)throw error;
+    return data;
+  }
   const result=await roundAction(context,'driver_record_attendance_v2',{p_student_id:args.studentId,p_status:args.status});
   return result.attendance;
 }

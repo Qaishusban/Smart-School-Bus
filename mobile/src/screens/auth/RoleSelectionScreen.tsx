@@ -1,3 +1,4 @@
+import {BrandLift} from '../../components/TransitLine';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import React from 'react';
 
@@ -233,7 +234,7 @@ export default function RoleSelectionScreen({
             },
           ]}
         >
-          <View
+          <BrandLift><View
             style={[
               styles.brandLogoBox,
               {
@@ -251,7 +252,7 @@ export default function RoleSelectionScreen({
                 styles.brandLogo
               }
             />
-          </View>
+          </View></BrandLift>
 
           <View
             style={styles.brandText}
