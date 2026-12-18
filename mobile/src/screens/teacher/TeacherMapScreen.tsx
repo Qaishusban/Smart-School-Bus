@@ -1,3 +1,9 @@
+import WaitingMap from '../../components/WaitingMap';
+import {liveForRoute,boundaries} from '../../services/mapGate';
+import {supabase} from '../../lib/supabase';
+import {pinFor} from '../../services/liveSession';
+import {useIsFocused} from '@react-navigation/native';
+import {AppState} from 'react-native';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -29,7 +35,7 @@ import {
   busNumber,
   routeName,
   rowName,
-  subscribeTeacherBusLocation,
+
   TeacherContextData,
   TeacherStudentRow,
   TripPeriod,
@@ -116,10 +122,21 @@ export default function TeacherMapScreen() {
 
   const [loading, setLoading] = useState(true);
 
+  const focused=useIsFocused();
+  const [foreground,front]=useState(AppState.currentState==='active');
+  const [failed,fail]=useState(false);
+  const [validUntil,valid]=useState(0);
+  const generation=useRef(0);
+  const allowed=focused&&foreground&&clock<validUntil&&!!context&&context.currentPeriod===period;
+  useEffect(()=>{const sub=AppState.addEventListener('change',state=>{front(state==='active');valid(0)});return ()=>sub.remove()},[]);
   const load = useCallback(async () => {
+    if(!focused||!foreground)return;
+    const version=++generation.current;
+    const started=Date.now();
     if (!user?.id) return;
 
     try {
+      const token=pinFor('teacher',user.id);
       const result = await loadSupervisorContext({
         teacherId: user.id,
         username: user.username ?? null,
@@ -127,39 +144,32 @@ export default function TeacherMapScreen() {
         period,
       });
 
-      setContext(result.context);
-      setStates(result.states);
-      setLiveLocation((current) => current ?? result.context.liveLocation);
-    } catch (error) {
-      console.log('TeacherMap V3:', error);
+      const ctx=result.context;
+      const school=ctx.teacher?.school_id, bus=ctx.bus?.id, route=ctx.route?.id;
+      const {data:event,error}=school&&bus&&route?await supabase.from('bus_trip_events')
+        .select('id,school_id,bus_id,route_id,type,created_at,round_period')
+        .eq('school_id',school).eq('bus_id',bus).in('type',boundaries)
+        .order('created_at',{ascending:false}).order('id',{ascending:false}).limit(1).maybeSingle():{data:null,error:null};
+      if(error)throw error;
+      if(version!==generation.current||pinFor('teacher',user.id)!==token)return;
+      fail(false);
+      if(ctx.teacher?.id!==user.id||(user.school_id&&school!==user.school_id)||!liveForRoute(event,ctx.liveLocation,route,bus,school)){
+        valid(0);setContext(null);setLiveLocation(null);setTarget(null);setRoadRoute(null);return;
+      }
+      if(event?.round_period&&['morning','afternoon'].includes(event.round_period)&&event.round_period!==period){valid(0);setPeriod(event.round_period);return}
+      setContext(ctx);setStates(result.states);setLiveLocation(ctx.liveLocation);valid(started+16000);
+    } catch {
+      if(version===generation.current){valid(0);setContext(null);setLiveLocation(null);fail(true)}
     } finally {
-      setLoading(false);
+      if(version===generation.current)setLoading(false);
     }
-  }, [user?.id, user?.username, user?.school_id, period]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  useEffect(() => {
-    const timer = setInterval(() => setClock(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    if (!user?.id) return;
-
-    const timer = setInterval(() => {
-      void load();
-    }, 15000);
-
-    return () => clearInterval(timer);
-  }, [user?.id, load]);
-
-  useEffect(() => {
-    if (!context?.bus?.id) return;
-    return subscribeTeacherBusLocation(String(context.bus.id), setLiveLocation);
-  }, [context?.bus?.id]);
+  }, [user?.id,user?.username,user?.school_id,period,foreground,focused]);
+  useEffect(()=>{
+    valid(0);void load();
+    const tick=setInterval(()=>setClock(Date.now()),1000);
+    const refresh=setInterval(()=>void load(),7000);
+    return ()=>{generation.current++;clearInterval(refresh);clearInterval(tick)};
+  },[load]);
 
   useEffect(() => {
     const ids = context?.students.map((item) => String(item.student.id)) ?? [];
@@ -230,7 +240,7 @@ export default function TeacherMapScreen() {
 
     async function buildRoute() {
       if (
-        !origin ||
+        !allowed || !origin ||
         !target ||
         !isValidCoord(target.student.home_lat, target.student.home_lng)
       ) {
@@ -255,7 +265,7 @@ export default function TeacherMapScreen() {
       cancelled = true;
     };
   }, [
-    origin?.latitude,
+    allowed,origin?.latitude,
     origin?.longitude,
     target?.student?.id,
     target?.student?.home_lat,
@@ -518,6 +528,7 @@ export default function TeacherMapScreen() {
     );
   }
 
+  if(!allowed)return <WaitingMap failed={failed} retry={()=>void load()}/>;
   const routeFeature = roadRoute
     ? {
         type: 'Feature' as const,

@@ -1,3 +1,4 @@
+import FleetDesk from '../../components/FleetDesk';
 import {anchor} from '../../components/PageTour';
 import DriverFuelCard from "../../components/DriverFuelCard";
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
@@ -393,8 +394,11 @@ export default function DriverHomeScreen({
     data?.students ??
     [];
 
-  const tripMode =
-    getTripMode(now);
+  const plan=data?.nextRound;
+  const tripMode = plan?.round_direction==='to_home'||plan?.round_direction==='to_school'?plan.round_direction:getTripMode(now);
+  const blocked=plan?.has_next===false&&plan.reason!=='NO_CONFIGURED_GROUPS'&&!data?.activeTrip;
+  const group=plan?.group_name_snapshot??plan?.group_name??plan?.group_name_ar??plan?.group_number;
+
 
   const driverName =
     isRTL
@@ -668,7 +672,7 @@ export default function DriverHomeScreen({
 
   const canStartTrip =
     !!bus?.id &&
-    !!route?.id;
+    !!route?.id && !blocked;
 
   const startTrip = () => {
     if (!bus?.id) {
@@ -791,7 +795,7 @@ export default function DriverHomeScreen({
         },
       ]}
     >
-      <ScrollView
+      <ScrollView ref={anchor('scroll-DriverHome')} removeClippedSubviews={false}
         style={{
           flex: 1,
         }}
@@ -1127,6 +1131,9 @@ export default function DriverHomeScreen({
               >
                 {routeName}
               </Text>
+              {!!plan&&<Text style={[styles.heroRoute,{textAlign}]}>
+                {blocked?(plan.reason==='DRIVER_NOT_ASSIGNED_TO_NEXT_ROUND'?(isRTL?'الجولة التالية لسائق آخر':'Next run assigned to another driver'):(isRTL?'لا توجد جولة تالية متاحة':'No next run available')):(isRTL?'الجولة':'Run')+' '+(plan.round_number??'')+(group?' · '+group:'')}
+              </Text>}
             </View>
 
             <View
@@ -1324,6 +1331,7 @@ export default function DriverHomeScreen({
           </Pressable>
         </View>
 
+        {user?.id && user.school_id && <FleetDesk school={user.school_id} key={'fleet'+user.id}/>}
         {user?.id && <DriverFuelCard key={user.id} id={user.id} rtl={isRTL}/>}
         {/* ================= PROGRESS ================= */}
 

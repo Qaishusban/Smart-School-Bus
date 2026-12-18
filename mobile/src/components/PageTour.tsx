@@ -23,11 +23,12 @@ export default function PageTour({account,screen}:{account:string;screen:string}
  const [auto,enable]=useState(true);
  const [step,go]=useState(-1);
  const [rect,mark]=useState<Rect|null>(null);
- const pref='bus.guide.v3.'+account;
+ const pref='bus.guide.v4.'+account;
  const seen=pref+'.'+screen;
  const list=steps(screen,ar);
  if(screen==='DriverHome'&&targets.has('fuel'))list.push({key:'fuel',text:ar?'تحت بطاقة الرحلة افتح المسافة والوقود وقارن الشهرين. تظهر اللترات بعد اعتماد المسافة.':'Below the trip, open Mileage & fuel to compare months. Liters appear after mileage approval.'});
  const target=list[step]?.key;
+ useEffect(()=>{if(step>=0&&!target)go(-1)},[target,step]);
  useEffect(()=>{
   let live=true;
   Promise.all([pref,seen].map(k=>memory.get(k)??AsyncStorage.getItem(k).catch(()=>null))).then(([setting,visited])=>{
@@ -41,6 +42,13 @@ export default function PageTour({account,screen}:{account:string;screen:string}
   mark(null);
   if(!target)return;
   let live=true;
+  const scroll=targets.get('scroll-'+screen);
+  const inner=scroll?.getInnerViewRef?.();
+  if(inner&&/^(modules|module-|start$|fuel$|fleet$)/.test(target)){
+   targets.get(target)?.measureLayout?.(inner,(_:number,y:number)=>{
+    if(live&&Number.isFinite(y))scroll.scrollTo({y:Math.max(0,y-30),animated:false});
+   },()=>{});
+  }
   const measure=()=>targets.get(target)?.measureInWindow?.((x:number,y:number,w:number,h:number)=>{
    if(!live||!w||x<0||y<0||y+h>height||x+w>width+1)return;
    const left=Math.max(0,x-8),top=Math.max(0,y-8);
@@ -48,7 +56,7 @@ export default function PageTour({account,screen}:{account:string;screen:string}
   });
   const timers=[80,400,900].map(ms=>setTimeout(measure,ms));
   return ()=>{live=false;timers.forEach(clearTimeout)};
- },[target,width,height]);
+ },[target,width,height,screen,step]);
  const close=()=>go(-1);
  const direction=ar?'row-reverse':'row';
  const align=ar?'right':'left';
@@ -56,8 +64,8 @@ export default function PageTour({account,screen}:{account:string;screen:string}
  const frame=(left:number,top:number,w:number,h:number)=><View style={{position:'absolute',left,top,width:w,height:h,backgroundColor:mask}}/>;
  const button=(text:string,action:()=>void,accent=false)=><Pressable accessibilityRole="button" onPress={action} style={{minHeight:42,justifyContent:'center',borderRadius:14,paddingHorizontal:13,backgroundColor:accent?'#ffc348':'#204459'}}><Text style={{fontWeight:'700',color:accent?'#092839':'white'}}>{text}</Text></Pressable>;
  return <>
- <Pressable accessibilityRole="button" onPress={()=>{save(seen,'1');go(0)}} style={{flexDirection:direction,gap:7,alignItems:'center',justifyContent:'center',backgroundColor:'#0a3045',paddingTop:6,paddingBottom:Math.max(safe.bottom,6)}}>
-  <Ionicons name="compass" color="#ffc348" size={22}/><Text style={{color:'white',fontWeight:'700'}}>{ar?'شرح الصفحة':'Page tour'}</Text>
+ <Pressable accessibilityRole="button" accessibilityLabel={ar?'شرح الصفحة':'Page tour'} hitSlop={4} onPress={()=>{save(seen,'1');go(0)}} style={({pressed})=>({position:'absolute',bottom:safe.bottom+(height<480?58:76),...(ar?{right:12}:{left:12}),elevation:7,zIndex:20,shadowColor:'#031b30',shadowOpacity:.24,shadowRadius:6,shadowOffset:{width:0,height:4},borderRadius:24,borderWidth:2,borderColor:'#fff',width:44,height:44,alignItems:'center',justifyContent:'center',backgroundColor:pressed?'#10617b':'#0a3045'})}>
+  <Ionicons name="compass" color="#ffc348" size={27}/>
  </Pressable>
  {target&&<Modal transparent statusBarTranslucent animationType="fade" onRequestClose={close}>
   <View accessibilityViewIsModal style={{flex:1,justifyContent:rect&&rect.top<height/2?'flex-end':'flex-start',paddingTop:safe.top+12,paddingBottom:safe.bottom+12}}>

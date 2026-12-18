@@ -1,3 +1,5 @@
+import FleetDesk from '../../components/FleetDesk';
+import {anchor} from '../../components/PageTour';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import React, {
   useCallback,
@@ -485,7 +487,7 @@ export default function AdminHomeScreen({
         },
       ]}
     >
-      <ScrollView
+      <ScrollView ref={anchor('scroll-AdminHome')} removeClippedSubviews={false}
         refreshControl={
           <RefreshControl
             refreshing={
@@ -1194,10 +1196,11 @@ export default function AdminHomeScreen({
 
         <View style={[styles.moduleSearchBox, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, flexDirection: direction }]}>
           <Ionicons name="search-outline" size={19} color="#8191A0" />
-          <TextInput value={moduleSearch} onChangeText={setModuleSearch} placeholder={isRTL ? 'ابحث عن شاشة أو وظيفة...' : 'Search screens or functions...'} placeholderTextColor="#8191A0" style={[styles.moduleSearchInput, { color: theme.colors.text, textAlign }]} />
+          <TextInput ref={anchor('modules')} value={moduleSearch} onChangeText={setModuleSearch} placeholder={isRTL ? 'ابحث عن شاشة أو وظيفة...' : 'Search screens or functions...'} placeholderTextColor="#8191A0" style={[styles.moduleSearchInput, { color: theme.colors.text, textAlign }]} />
           {!!moduleSearch && <Pressable onPress={() => setModuleSearch('')}><Ionicons name="close-circle" size={19} color="#8191A0" /></Pressable>}
         </View>
 
+        {schoolId&&<FleetDesk school={schoolId} key={schoolId} search={moduleSearch}/>}
         <View
           style={[
             styles.moduleGrid,
@@ -1209,7 +1212,7 @@ export default function AdminHomeScreen({
         >
           {filteredModules.map(
             (module) => (
-              <Pressable
+              <Pressable ref={anchor('module-'+module.key)}
                 key={
                   module.key
                 }

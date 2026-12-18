@@ -355,3 +355,34 @@ test('page guide: signed-in screens have specific Arabic and English instruction
  }
  assert.ok(steps('DriverHome',false).some(s=>s.key==='start'));
 });
+const {linkedRound,liveForRoute}=load('services/mapGate',{});
+const {mileage,dates,numeric,ordered}=load('services/fleetActions',{});
+const startTime='2026-12-14T08:00:00Z';
+const child={parent:{id:'P'},student:{school_id:'S',id:'C'},bus:{id:'B'},trackingRound:{round_id:'T',active:true,ok:true,student_id:'C',school_id:'S',bus_id:'B',started_at:startTime},lastTrackingPoint:{school_id:'S',bus_id:'B',trip_event_id:'T',recorded_at:startTime}};
+test('parent requires linked round and verified point',()=>{
+ assert.equal(linkedRound(child,'P','S'),true);
+ for(const change of [{active:false},{ok:false},{school_id:'other'},{student_id:'other'},{bus_id:'other'},{round_id:'other'}])assert.ok(!linkedRound({...child,trackingRound:{...child.trackingRound,...change}},'P','S'));
+ assert.ok(!linkedRound({...child,lastTrackingPoint:null},'P','S'));
+ assert.ok(!linkedRound(child,'other','S'));
+});
+test('supervisor requires current route start and fresh point',()=>{
+ const e={id:'T',type:'trip_started',school_id:'S',bus_id:'B',route_id:'R',created_at:startTime},p={bus_id:'B',updated_at:startTime};
+ assert.ok(liveForRoute(e,p,'R','B','S'));
+ for(const change of [{type:'ended'},{type:'cancelled'},{route_id:'X'},{school_id:'X'},{bus_id:'X'}])assert.ok(!liveForRoute({...e,...change},p,'R','B','S'));
+ assert.ok(!liveForRoute(e,{...p,updated_at:'2026-12-13'},'R','B','S'));
+ assert.ok(!liveForRoute(null,p,'R','B','S'));
+});
+test('fuel setup, coverage review, closed lock and Arabic input',()=>{
+ const r={id:1,status:'pending_review',gps_distance_km:9.96,gps_coverage_percent:75.78,fuel_type:'diesel',price_per_liter:0.7,liters_per_100km:25};
+ for(const k of ['fuel_type','price_per_liter','liters_per_100km'])assert.throws(()=>mileage({...r,[k]:null},'9.96','reason'),/LOCKED/);
+ assert.throws(()=>mileage(r,'9.96',' '),/REASON/);
+ assert.throws(()=>mileage({...r,status:'approved'},'10','a'),/LOCKED/);
+ assert.equal(mileage(r,'٩٫٩٦٠','review').p_approved_km,9.96);
+ for(const input of ['','-1','77x','Infinity'])assert.throws(()=>numeric(input));
+ assert.throws(()=>dates('2026-02-29','2026-03-01'));
+ assert.throws(()=>dates('2026-03-02','2026-03-01'));
+});
+test('same route groups respect period, activation, execution order',()=>{
+ const g={route_id:'R',trip_period:'morning',is_active:true};
+ assert.deepEqual(ordered([{...g,execution_order:2},{...g,is_active:false},{...g,trip_period:'evening'},{...g,execution_order:1}],'R','morning').map(x=>x.execution_order),[1,2]);
+});

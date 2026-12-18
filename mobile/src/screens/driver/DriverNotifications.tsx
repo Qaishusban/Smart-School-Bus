@@ -10,7 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../hooks/useAuth';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useLanguage } from '../../i18n/LanguageContext';
-import {driverRpc} from '../../services/roundSession';
+
 import {pinFor} from '../../services/liveSession';
 import {
   DriverNotificationItem,
@@ -123,6 +123,7 @@ export default function DriverNotifications() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
+  const [failed,setFailed]=useState(false);
   const driverId = user?.id ?? null;
 
   const load = useCallback(async (spinner = true) => {
@@ -130,14 +131,12 @@ export default function DriverNotifications() {
     if (spinner) setLoading(true);
     try {
       const session=pinFor('driver',driverId);
-      const opts=await driverRpc('driver_round_options_v2',{},driverId);
-      if(opts.driver_id!==driverId||opts.school_id!==user?.school_id)throw Error('SESSION_CHANGED');
-      const bus=opts.buses.find((x:any)=>x.bus_id===user.bus_id)??opts.buses.find((x:any)=>x.bus_number===user.bus_number)??opts.buses[0];
-      const route=opts.routes.find((x:any)=>x.bus_id===bus?.bus_id&&x.route_id===user.route_id)??opts.routes.find((x:any)=>x.bus_id===bus?.bus_id);
-      const rows=await getDriverNotifications({driverId,schoolId:opts.school_id,busId:bus?.bus_id??null,routeId:route?.route_id??null,limit:200});
+      setFailed(false);
+      if(!user.school_id)throw Error('SESSION_CHANGED');
+      const rows=await getDriverNotifications({driverId,schoolId:user.school_id,busId:null,routeId:user.route_id??null,limit:200});
       if(pinFor('driver',driverId)===session)setNotifications(rows);
     } catch {
-      Alert.alert(isRTL?'تعذر تحميل التنبيهات':'Unable to Load Alerts',isRTL?'تحقق من الاتصال والجلسة ثم اسحب للتحديث.':'Check your connection and session, then pull to refresh.');
+      setNotifications([]);setFailed(true);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -237,6 +236,7 @@ export default function DriverNotifications() {
         {(filter !== 'all' || fromDate || toDate) && <Text style={[styles.filterSummary, { color: theme.colors.textSecondary, textAlign }]}>{filter !== 'all' ? label(filter) : ''}{fromDate || toDate ? `  ${fromDate || '…'} → ${toDate || '…'}` : ''}</Text>}
       </View>
 
+      {failed&&<Pressable accessibilityRole="button" onPress={()=>void load()} style={{padding:14}}><Text style={{color:theme.colors.text}}>{isRTL?'تعذر تحديث تنبيهات حسابك. اضغط لإعادة المحاولة':'Could not refresh your alerts. Tap to retry.'}</Text></Pressable>}
       <FlatList
         data={visible}
         keyExtractor={(item) => item.id}
@@ -258,7 +258,7 @@ export default function DriverNotifications() {
             </Pressable>
           );
         }}
-        ListEmptyComponent={<View style={styles.empty}><Ionicons name="notifications-off-outline" size={42} color="#98A2B3" /><Text style={{ color: theme.colors.text }}>{isRTL ? 'لا توجد تنبيهات ضمن هذا الفلتر' : 'No alerts in this filter'}</Text></View>}
+        ListEmptyComponent={failed?null:<View style={styles.empty}><Ionicons name="notifications-off-outline" size={42} color="#98A2B3" /><Text style={{ color: theme.colors.text }}>{isRTL ? 'لا توجد تنبيهات ضمن هذا الفلتر' : 'No alerts in this filter'}</Text></View>}
       />
 
       <Modal visible={filtersVisible} transparent animationType="slide" onRequestClose={() => setFiltersVisible(false)}>

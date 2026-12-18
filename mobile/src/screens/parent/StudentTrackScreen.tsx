@@ -1,3 +1,7 @@
+import {linkedRound} from '../../services/mapGate';
+import WaitingMap from '../../components/WaitingMap';
+import {AppState} from 'react-native';
+import {useIsFocused} from '@react-navigation/native';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import React, {
   useCallback,
@@ -649,13 +653,19 @@ export default function StudentTrackScreen({
   } = useLanguage();
 
   const [
-    children,
+    allChildren,
     setChildren,
   ] =
     useState<
       ParentTrackingChild[]
     >([]);
 
+  const visible=useIsFocused();
+  const generation=useRef(0);
+  const verifiedAt=useRef(0);
+  const [foreground,front]=useState(AppState.currentState==='active');
+  useEffect(()=>{const sub=AppState.addEventListener('change',state=>{front(state==='active');if(state!=='active')setChildren([])});return ()=>sub.remove()},[]);
+  const children=useMemo(()=>visible&&foreground?allChildren.filter(c=>linkedRound(c,user?.id??'',user?.school_id??c.parent?.school_id)):[],[visible,foreground,allChildren,user?.id,user?.school_id]);
   const [
     selectedStudentId,
     setSelectedStudentId,
@@ -736,6 +746,7 @@ export default function StudentTrackScreen({
           return;
         }
 
+        const id=++generation.current;
         if (refresh) {
           setRefreshing(
             true
@@ -761,11 +772,8 @@ export default function StudentTrackScreen({
             ),
           ]);
 
-          console.log(
-            '[StudentTrack] CHILDREN:',
-            rows.length
-          );
-
+          if(id!==generation.current)return;
+          verifiedAt.current=Date.now();
           setChildren(
             rows
           );
@@ -819,6 +827,7 @@ export default function StudentTrackScreen({
             );
           }
         } catch (error: any) {
+          if(id!==generation.current)return;
           setChildren([]);
 
           setErrorMessage(
@@ -844,8 +853,10 @@ export default function StudentTrackScreen({
 
   useEffect(() => {
     setChildren([]);
-    void load();
-  }, [load]);
+    if(visible&&foreground)void load();
+    const expiry=setInterval(()=>{if(Date.now()-verifiedAt.current>16000)setChildren(rows=>rows.length?[]:rows)},2000);
+    return ()=>{generation.current++;clearInterval(expiry)};
+  }, [load,visible,foreground]);
 
   /*
    * تحديث اليوم / الفترة تلقائياً.
@@ -866,32 +877,35 @@ export default function StudentTrackScreen({
    * Realtime يبقى هو المسار الأساسي، وهذه فقط للحماية من انقطاع websocket.
    */
   useEffect(() => {
-    if (!user?.id) return;
+    if (!visible||!foreground||!user?.id) return;
 
     let cancelled=false;
     let pending=false;
     const timer = setInterval(async () => {
       if (cancelled || pending) return;
       pending=true;
+      const id=generation.current;
       try {
         const [rows, requestRows] = await Promise.all([
           getParentTrackingChildren(user.id),
           getParentRequests(user.id),
         ]);
 
-        if (cancelled) return;
+        if (cancelled||id!==generation.current) return;
+        verifiedAt.current=Date.now();
+        setErrorMessage(null);
         setChildren(rows);
         setParentRequests(requestRows);
         setStatusClock(new Date());
       } catch (error) {
-        if (!cancelled) setChildren([]);
+        if (!cancelled&&id===generation.current) setChildren([]);
       } finally {
         pending=false;
       }
-    }, 15000);
+    }, 8000);
 
     return () => {cancelled=true;clearInterval(timer);};
-  }, [user?.id]);
+  }, [user?.id,visible,foreground]);
 
   /*
    * Realtime لطلبات ولي الأمر.
@@ -1092,6 +1106,9 @@ export default function StudentTrackScreen({
       if (busy) return;
       busy=true;
       const point=await parentPoint(parentId,studentId,trackingRound).catch(()=>null);
+      if(!point&&!cancelled){
+        setChildren(rows=>rows.filter(row=>row.trackingRound!==trackingRound));
+      }
       busy=false;
       if (cancelled) return;
       setChildren(rows=>rows.map(row=>
@@ -1463,6 +1480,7 @@ export default function StudentTrackScreen({
             .latitude,
         ];
 
+  if (!loading&&!selectedChild)return <WaitingMap failed={!!errorMessage} retry={()=>void load(true)}/>;
   if (loading) {
     return (
       <View

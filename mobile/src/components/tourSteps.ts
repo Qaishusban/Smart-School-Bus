@@ -34,5 +34,16 @@ export function steps(screen:string,ar:boolean){
  add(role+'Notifications','هنا تجد إشعارات الرحلة وآخر المستجدات.','Check trip alerts and recent updates here.');
  add(role==='Admin'?'AdminSchoolSettings':role+'Settings','افتح الإعدادات لمراجعة خيارات الحساب.','Open settings to review account options.');
  }
+ if(screen==='AdminHome'){
+ add('modules','مرّر إلى إدارة المدرسة واكتب اسم الشاشة في البحث لتصفية البطاقات.','Scroll to school administration and search for a module.');
+ add('fleet','من الأسطول اضبط معدل الباص وسعر اللتر أولاً. راجع تغطية الجولة قبل اعتماد المسافة.','In Fleet, set bus consumption and price before approving mileage.');
+ add('fleet','من مجموعات الجولات اختر المسار والفترة، ثم أضف المجموعات وحدد طلاب كل جولة وتسلسل التنفيذ.','Choose route and period in Trip groups. Add groups, assign students and order runs.');
+ add('fleet','من بلاغات أولياء الأمور حدّد أنواع البلاغات المسموحة. إعدادات الحساب تتحكم بتنبيهاتك أنت فقط.','Set incident categories under Parent alerts. Personal notification settings affect you only.');
+ add('module-students','اضغط الطلاب لمراجعة السنة الحالية والارتباط بالمسار وولي الأمر.','Use Students to review the year, route and parent links.');
+ }
+ if(screen==='DriverHome')add('fleet','من الأسطول اختر الصيانة أو الباص البديل حسب خدمات المدرسة. إرسال الطلب لا يغيّر الباص المكلّف تلقائيًا.','If enabled, request maintenance or a replacement under Fleet. Requests do not change your assignment.');
+ if(/Map|StudentTrack/.test(screen))add(screen,'خريطة المشرف وولي الأمر تنتظر الجولة النشطة. لا تعتمد على موقع قديم عند انقطاع التتبّع.','Family and supervisor maps wait for an active trip. Do not rely on old positions.');
+ if(/Settings$/.test(screen))add(screen,'كتم الكل يوقف التنبيهات الشخصية. راجع إذن الإشعارات في إعدادات الهاتف أيضًا.','Mute all silences personal notifications. Also check your phone permissions.');
+ if(/Students|Notifications/.test(screen))add(screen,'امسح عبارة البحث وألغِ الفلاتر لإعادة عرض القائمة المتاحة لحسابك.','Clear search and filters to restore all accessible entries.');
  return items;
 }

@@ -34,6 +34,7 @@ export type DriverDashboardData = {
   latestAttendance:
     AnyRow[];
 
+  nextRound?: AnyRow | null;
   activeTrip:
     AnyRow | null;
 };
@@ -809,6 +810,7 @@ export async function getDriverDashboard(
     latestTrackingPoint,
 
     latestAttendance,
+    nextRound:active??next,
     activeTrip,
   };
 }

@@ -65,6 +65,7 @@ export default function DriverFuelCard({id,rtl}:{id:string;rtl:boolean}){
           <Ionicons name="refresh" size={20} color={c.primary}/>
         </Pressable>
       </View>
+      <Text style={{...label,color:c.textSecondary}}>{t('GPS مسافة مسجّلة وليست معتمدة. اللترات = المسافة المعتمدة × معدل الباص ÷ ١٠٠. التكلفة = اللترات × سعر يوم الرحلة.','GPS is measured distance. Liters = approved km × rate / 100. Cost = liters × trip-day price.')}</Text>
       {result===undefined?<ActivityIndicator color={c.primary}/>:!result?<Text style={label}>{t('التقرير غير متاح. تحقق من الاتصال وتفعيل خدمة الوقود.','Report unavailable. Check connectivity and fuel access.')}</Text>:
         !result.rows.length?<Text style={label}>{t('لا توجد جولات محتسبة لهذه الفترة. قد تستغرق المعالجة عدة دقائق.','No processed trips for this period. Processing can take several minutes.')}</Text>:<>
         <View style={{...line,flexWrap:'wrap'}}>
