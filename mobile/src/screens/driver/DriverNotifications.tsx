@@ -1,3 +1,4 @@
+import {anchor} from '../../components/PageTour';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator, Alert, FlatList, Modal, Pressable, RefreshControl,
@@ -224,7 +225,7 @@ export default function DriverNotifications() {
 
       <View style={[styles.search, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, flexDirection: direction }]}>
         <Ionicons name="search" size={18} color="#8493A0" />
-        <TextInput value={search} onChangeText={setSearch} placeholder={isRTL ? 'بحث في التنبيهات...' : 'Search alerts...'} placeholderTextColor="#8493A0" style={[styles.input, { color: theme.colors.text, textAlign }]} />
+        <TextInput ref={anchor('DriverNotifications')} value={search} onChangeText={setSearch} placeholder={isRTL ? 'بحث في التنبيهات...' : 'Search alerts...'} placeholderTextColor="#8493A0" style={[styles.input, { color: theme.colors.text, textAlign }]} />
       </View>
 
       <View style={[styles.filterBar, { flexDirection: direction }]}>

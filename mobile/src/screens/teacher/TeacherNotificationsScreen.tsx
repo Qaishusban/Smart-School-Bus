@@ -1,3 +1,4 @@
+import {anchor} from '../../components/PageTour';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -264,7 +265,7 @@ export default function TeacherNotificationsScreen() {
 
       <View style={[styles.search, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, flexDirection: direction }]}>
         <Ionicons name="search" size={18} color="#8191A0" />
-        <TextInput
+        <TextInput ref={anchor('TeacherNotifications')}
           value={search}
           onChangeText={setSearch}
           placeholder={isRTL ? 'بحث في الإشعارات...' : 'Search notifications...'}

@@ -1,3 +1,4 @@
+import {anchor} from '../../components/PageTour';
 import DriverFuelCard from "../../components/DriverFuelCard";
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import React, {
@@ -1244,7 +1245,7 @@ export default function DriverHomeScreen({
             />
           </View>
 
-          <Pressable
+          <Pressable ref={anchor('start')}
             onPress={
               startTrip
             }
@@ -1323,6 +1324,7 @@ export default function DriverHomeScreen({
           </Pressable>
         </View>
 
+        {user?.id && <DriverFuelCard key={user.id} id={user.id} rtl={isRTL}/>}
         {/* ================= PROGRESS ================= */}
 
         <View
@@ -1536,7 +1538,7 @@ export default function DriverHomeScreen({
           />
         </View>
 
-        {user?.id && <DriverFuelCard key={user.id} id={user.id} rtl={isRTL}/>}
+
         {/* ================= QUICK ACTIONS ================= */}
 
         <SectionTitle

@@ -1,3 +1,5 @@
+import {anchor} from '../components/PageTour';
+import {View as TourView} from 'react-native';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import React from 'react';
 
@@ -206,13 +208,13 @@ function ParentTabs() {
           }
 
           return (
-            <Ionicons
+            <TourView collapsable={false} ref={anchor(route.name)}><Ionicons
               name={iconName}
               size={responsiveTabs.isLandscape
                 ? (focused ? 22 : 21)
                 : (focused ? 25 : 23)}
               color={color}
-            />
+            /></TourView>
           );
         },
       })}

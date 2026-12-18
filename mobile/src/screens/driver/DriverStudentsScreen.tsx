@@ -1,3 +1,4 @@
+import {anchor} from '../../components/PageTour';
 import React, {
   useCallback,
   useEffect,
@@ -2180,7 +2181,7 @@ const schoolLogo =
             color="#98A2B3"
           />
 
-          <TextInput
+          <TextInput ref={anchor('DriverStudents')}
             value={
               search
             }

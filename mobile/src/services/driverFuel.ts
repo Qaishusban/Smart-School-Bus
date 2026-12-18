@@ -1,4 +1,5 @@
-import {driverRpc} from './roundSession';
+import {pinFor} from './liveSession';
+import {supabase} from '../lib/supabase';
 
 export function period(offset:number,now=new Date()){
   const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Amman'}).format(now);
@@ -13,7 +14,11 @@ export function fuelValue(value:unknown){
 
 export async function driverFuel(id:string,offset:number){
   const range=period(offset);
-  const data=await driverRpc('sb_driver_fuel_report_v1',range,id);
+  const token=pinFor('driver',id);
+  const {data,error}=await supabase.rpc('sb_driver_fuel_report_v1',{...range,p_token:token});
+  if(error)throw error;
+  if(pinFor('driver',id)!==token)throw Error('SESSION_CHANGED');
+  if(!data||data.error||data.ok===false)throw Error('FUEL_UNAVAILABLE');
   if(!Array.isArray(data.rows))throw Error('INVALID_FUEL_REPORT');
   const rows=data.rows as Record<string,any>[];
   const approved=rows.some(row=>row.approved_distance_km!=null);

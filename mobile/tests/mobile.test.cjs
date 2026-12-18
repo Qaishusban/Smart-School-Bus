@@ -224,7 +224,7 @@ test('fuel: Amman month and prior month boundary',()=>{
 });
 test('fuel: distinguish pending from zero and display server rounding',async()=>{
  const {supabase,fuel}=fuelScreen();
- const data={ok:true,rows:[{approved_distance_km:null}],estimated_liters:0,payable_amount:0,pending_count:1};
+ const data={rows:[{approved_distance_km:null}],estimated_liters:0,payable_amount:0,pending_count:1};
  supabase.rpc=async(n,a)=>{assert.equal(n,'sb_driver_fuel_report_v1');assert.equal(a.p_token,'driver-token');return {data}};
  assert.equal((await fuel.driverFuel(id,0)).liters,'—');
  data.rows[0].approved_distance_km=0;
@@ -327,4 +327,31 @@ test('Active replacement bus and route take priority over login defaults, no cro
  assert.equal(d.bus.id,'replacement');assert.equal(d.route.id,'original');assert.equal(d.activeTrip.id,'ongoing');
  trip.school_id='B';
  await assert.rejects(getDriverDashboard({...f.context,schoolId:'A'}),/CONTEXT_CHANGED/);
+});
+
+test('fuel: fail closed for invalid reports, errors and changed token',async()=>{
+ const {supabase,session,fuel}=fuelScreen();
+ for(const data of [null,{}, {ok:false,rows:[]},{error:'denied',rows:[]}]){
+   supabase.rpc=async()=>({data});
+   await assert.rejects(fuel.driverFuel(id,0));
+ }
+ supabase.rpc=async()=>{session.setActivePin({id,role:'driver'},'new');return {data:{rows:[]}}};
+ await assert.rejects(fuel.driverFuel(id,0),/SESSION_CHANGED/);
+});
+test('page guide: signed-in screens have specific Arabic and English instructions',()=>{
+ const {steps}=load('components/tourSteps',{});
+ const routes=['DriverHome','DriverMap','DriverStudents','DriverSettings','DriverNotifications','DriverIncidents'];
+ for(const role of ['Parent','Admin','Teacher']){
+  const source=fs.readFileSync(path.join(__dirname,'../src/navigation/'+role+'Navigator.tsx'),'utf8');
+  for(const [,route] of source.matchAll(/\b[A-Z_]+: '([a-zA-Z]+)'/g))if(!route.endsWith('Tabs'))routes.push(route);
+ }
+ assert.ok(routes.length>=35);
+ for(const route of routes){
+  const ar=steps(route,true),en=steps(route,false);
+  assert.equal(ar[0].key,route);
+  assert.match(ar[0].text,/[\u0600-\u06ff]/);
+  assert.doesNotMatch(en[0].text,/Review page details/,route);
+  assert.deepEqual(ar.map(s=>s.key),en.map(s=>s.key));
+ }
+ assert.ok(steps('DriverHome',false).some(s=>s.key==='start'));
 });

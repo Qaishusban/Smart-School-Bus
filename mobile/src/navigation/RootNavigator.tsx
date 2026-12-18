@@ -1,3 +1,4 @@
+import PageTour from '../components/PageTour';
 import TransitLine from '../components/TransitLine';
 import React, {
   useCallback,
@@ -221,6 +222,7 @@ export default function RootNavigator() {
         <AdminNavigator />
       )}
     </NavigationContainer>
+    {user&&screen&&/^(Admin|Parent|Teacher|Driver|StudentTrack)/.test(screen)&&<PageTour key={user.role+user.id+screen} account={user.role+'.'+user.id} screen={screen}/>}
     {!/Map|Tracking|Camera|Navigation/i.test(screen)&&<TransitLine login={!user}/>}
     </View>
   );

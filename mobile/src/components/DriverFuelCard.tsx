@@ -1,3 +1,4 @@
+import {anchor} from './PageTour';
 import {pinFor} from '../services/liveSession';
 import {supabase} from '../lib/supabase';
 import React,{useEffect,useState} from 'react';
@@ -13,21 +14,22 @@ export default function DriverFuelCard({id,rtl}:{id:string;rtl:boolean}){
   const t=(ar:string,en:string)=>rtl?ar:en;
   const line={flexDirection:rtl?'row-reverse' as const:'row' as const,alignItems:'center' as const,gap:10};
   const label={color:c.text,textAlign:rtl?'right' as const:'left' as const};
-  const [allowed,permit]=useState(false);
+  const [allowed,permit]=useState<boolean|null>();
+  const [attempt,again]=useState(0);
   useEffect(()=>{
     let live=true;
     async function check(){
       try {
         const token=pinFor('driver',id);
         const {data,error}=await supabase.rpc('sb_driver_fleet_features_v1',{p_token:token});
-        if(live)permit(!error&&data?.fuel===true&&pinFor('driver',id)===token);
-      } catch {if(live)permit(false)}
+        if(live)permit(!error&&typeof data?.fuel==='boolean'&&pinFor('driver',id)===token?data.fuel:null);
+      } catch {if(live)permit(null)}
     }
     void check();
     const timer=setInterval(check,120000);
     return ()=>{live=false;clearInterval(timer)};
-  },[id]);
-  const [open,toggle]=useState(false);
+  },[id,attempt]);
+  const [open,toggle]=useState(true);
   const [month,choose]=useState(0);
   const [refresh,retry]=useState(0);
   const [limit,more]=useState(5);
@@ -39,15 +41,16 @@ export default function DriverFuelCard({id,rtl}:{id:string;rtl:boolean}){
     driverFuel(id,month).then(data=>{if(active)set(data)}).catch(()=>{if(active)set(null)});
     return ()=>{active=false};
   },[allowed,open,id,month,refresh]);
+  if(allowed===null)return <Pressable accessibilityRole="button" style={{padding:16}} onPress={()=>{permit(undefined);again(x=>x+1)}}><Text style={label}>{t('تعذر التحقق من خدمة الوقود. اضغط لإعادة المحاولة','Fuel access unavailable. Tap to retry')}</Text></Pressable>;
   if(!allowed)return null;
   return <AppCard style={{marginVertical:14}}>
-    <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>{set(undefined);toggle(!open)}}
+    <Pressable ref={anchor('fuel')} accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>{set(undefined);toggle(!open)}}
       style={({pressed})=>({...line,backgroundColor:'#093952',padding:16,borderRadius:18,overflow:'hidden',transform:[{scale:pressed?.985:1}]})}>
       <View pointerEvents="none" style={{position:'absolute',width:146,height:146,borderRadius:73,borderWidth:20,borderColor:'#FFFFFF0E',right:30,top:-72}}/>
       <Ionicons name="speedometer-outline" color="#FFD273" size={28}/>
       <View style={{flex:1}}>
         <Text style={{...label,color:'#fff',fontSize:17,fontWeight:'800'}}>{t('المسافة والوقود','Mileage & fuel')}</Text>
-        <Text style={{...label,color:'#C6E7F2'}}>{t('الجولات والاعتماد والمستحقات','Rounds, approvals and payments')}</Text>
+        <Text style={{...label,color:'#C6E7F2'}}>{result?.rows.length?`${result.liters} ${t('لتر','L')}  ·  ${result.km} ${t('كم','km')}`:t('الجولات والاعتماد والمستحقات','Rounds, approvals and payments')}</Text>
       </View>
       <Ionicons name={open?'chevron-up':'chevron-down'} color="#fff" size={18}/>
     </Pressable>

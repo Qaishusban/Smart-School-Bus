@@ -1,3 +1,4 @@
+import {anchor} from '../../components/PageTour';
 import React, {
   useCallback,
   useEffect,
@@ -515,7 +516,7 @@ export default function TeacherStudentsScreen() {
           color="#8191A0"
         />
 
-        <TextInput
+        <TextInput ref={anchor('TeacherStudents')}
           value={search}
           onChangeText={setSearch}
           placeholder={
