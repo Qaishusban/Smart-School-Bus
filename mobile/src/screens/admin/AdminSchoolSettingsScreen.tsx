@@ -1,4 +1,6 @@
-import RoleGuide from '../../components/RoleGuide';
+import PushCheck from '../../components/PushCheck';
+import SchoolControls from '../../components/SchoolControls';
+
 import {readPreferences,writePreferences} from '../../services/liveSession';
 import React, {
   useCallback,
@@ -913,6 +915,7 @@ export default function AdminSchoolSettingsScreen() {
           </View>
         </View>
 
+        {schoolId&&<SchoolControls key={schoolId} school={schoolId} ar={isRTL}/>}
         <Pressable onPress={() => setPasswordVisible(true)} style={[styles.logoutButton, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, marginBottom: 10 }]}>
           <Ionicons name="key-outline" size={20} color="#F7B83A" />
           <Text style={[styles.logoutText, { color: theme.colors.text }]}>{isRTL ? 'تغيير كلمة مرور الإدارة' : 'Change Admin Password'}</Text>
@@ -943,7 +946,8 @@ export default function AdminSchoolSettingsScreen() {
         >
           Smart School Bus
         </Text>
-      <RoleGuide role="admin"/>
+
+      <PushCheck/>
       </ScrollView>
 
       <Modal

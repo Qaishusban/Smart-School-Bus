@@ -43,11 +43,19 @@ export async function roundAction(c:DriverTripContext,name:string,args:Record<st
 }
 export async function finishRound(c:DriverTripContext,p?:DriverTripPosition|null){
  const r=await restore(c.driverId,c.busId,c.routeId);
- if(!r.active)throw Error('ROUND_NOT_ACTIVE');
+ if(r.active===false)return {already_closed:true};
+ if(!r.active||(!r.round_id&&r.roster_source!=='legacy'))throw Error('ROUND_CONTEXT_CHANGED');
+ try{
  const res=r.snapshot_created===false&&r.roster_source==='legacy'
    ?await driverRpc('driver_trip_event_v1',{p_action:'end',p_bus_id:c.busId,p_route_id:r.trip.route_id,p_trip_mode:r.trip.trip_mode,...coords(p)},c.driverId)
    :await driverRpc('driver_end_round_v2',{p_round_id:r.round_id,...coords(p)},c.driverId);
- return res.event;
+ return res.event??res;
+ }catch(error:any){
+  if(/STUDENTS_STILL_ON_BUS|ROUND_STUDENTS_INCOMPLETE|ACCESS_DENIED|SESSION|CONTEXT_CHANGED/.test(String(error?.message)))throw error;
+  const state=await restore(c.driverId,c.busId,c.routeId);
+  if(state.active===false)return {already_closed:true};
+  throw error;
+ }
 }
 export function roster(data:any,legacy:DriverRouteStudent[]):DriverRouteStudent[]{
  if(!data.active)return legacy;

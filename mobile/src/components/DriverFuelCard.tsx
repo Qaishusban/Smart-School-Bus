@@ -29,28 +29,28 @@ export default function DriverFuelCard({id,rtl}:{id:string;rtl:boolean}){
     const timer=setInterval(check,120000);
     return ()=>{live=false;clearInterval(timer)};
   },[id,attempt]);
-  const [open,toggle]=useState(true);
+  const [open,toggle]=useState(false);
   const [month,choose]=useState(0);
   const [refresh,retry]=useState(0);
   const [limit,more]=useState(5);
   const [result,set]=useState<Awaited<ReturnType<typeof driverFuel>>|null>();
   useEffect(()=>{
-    if(!allowed||!open)return;
+    if(!allowed)return;
     let active=true;
     set(undefined);more(5);
     driverFuel(id,month).then(data=>{if(active)set(data)}).catch(()=>{if(active)set(null)});
     return ()=>{active=false};
-  },[allowed,open,id,month,refresh]);
+  },[allowed,id,month,refresh]);
   if(allowed===null)return <Pressable accessibilityRole="button" style={{padding:16}} onPress={()=>{permit(undefined);again(x=>x+1)}}><Text style={label}>{t('تعذر التحقق من خدمة الوقود. اضغط لإعادة المحاولة','Fuel access unavailable. Tap to retry')}</Text></Pressable>;
   if(!allowed)return null;
   return <AppCard style={{marginVertical:14}}>
-    <Pressable ref={anchor('fuel')} accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>{set(undefined);toggle(!open)}}
+    <Pressable ref={anchor('fuel')} accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>{if(open)choose(0);toggle(!open)}}
       style={({pressed})=>({...line,backgroundColor:'#093952',padding:16,borderRadius:18,overflow:'hidden',transform:[{scale:pressed?.985:1}]})}>
       <View pointerEvents="none" style={{position:'absolute',width:146,height:146,borderRadius:73,borderWidth:20,borderColor:'#FFFFFF0E',right:30,top:-72}}/>
       <Ionicons name="speedometer-outline" color="#FFD273" size={28}/>
       <View style={{flex:1}}>
         <Text style={{...label,color:'#fff',fontSize:17,fontWeight:'800'}}>{t('المسافة والوقود','Mileage & fuel')}</Text>
-        <Text style={{...label,color:'#C6E7F2'}}>{result?.rows.length?`${result.liters} ${t('لتر','L')}  ·  ${result.km} ${t('كم','km')}`:t('الجولات والاعتماد والمستحقات','Rounds, approvals and payments')}</Text>
+        <Text style={{...label,color:'#C6E7F2'}}>{result?.rows.length?`${result.liters} ${t('لتر','L')}  ·  ${result.km} ${t('كم','km')}`:t('ملخص الشهر · عرض التفاصيل','This month · Details')}</Text>
       </View>
       <Ionicons name={open?'chevron-up':'chevron-down'} color="#fff" size={18}/>
     </Pressable>

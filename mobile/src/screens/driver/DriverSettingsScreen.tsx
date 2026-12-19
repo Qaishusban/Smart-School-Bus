@@ -1,4 +1,5 @@
-import RoleGuide from '../../components/RoleGuide';
+import PushCheck from '../../components/PushCheck';
+
 import React, {
   useCallback,
   useEffect,
@@ -1538,7 +1539,8 @@ export default function DriverSettingsScreen() {
         >
           Smart School Bus
         </Text>
-      <RoleGuide role="driver"/>
+
+      <PushCheck/>
       </ScrollView>
 
       {/* ================= EDIT MODAL ================= */}

@@ -1,3 +1,4 @@
+import {supabase} from '../../lib/supabase';
 import FleetDesk from '../../components/FleetDesk';
 import {anchor} from '../../components/PageTour';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
@@ -421,11 +422,31 @@ export default function AdminHomeScreen({
     [data]
   );
 
+  const [pendingFamilies,updatePending]=useState(0);
+  const [entitlements,grant]=useState<{school:string,codes:string[]}>();
+  useEffect(()=>{
+   let live=true;
+   if(!schoolId)return;
+   async function refresh(){
+    const {data,error}=await supabase.rpc('get_school_effective_features',{p_school_id:schoolId});
+    if(!live)return;
+    const codes=!error&&Array.isArray(data)?data.filter(r=>r.allowed===true).map(r=>r.code):[];
+    grant({school:schoolId!,codes});
+    if(codes.includes('parents')&&codes.includes('notifications')){
+     const res=await supabase.rpc('admin_list_parent_requests_v2',{p_school_id:schoolId,p_limit:1,p_offset:0,p_status:'pending'});
+     if(live)updatePending(!res.error&&res.data?.permissions?.approve===true?Number(res.data.total??0):0);
+    }else updatePending(0);
+   }
+   updatePending(0);void refresh();const timer=setInterval(refresh,120000);
+   return ()=>{live=false;clearInterval(timer)};
+  },[schoolId]);
   const filteredModules = useMemo(() => {
     const q = moduleSearch.trim().toLowerCase();
-    if (!q) return modules;
-    return modules.filter((m) => `${m.titleAr} ${m.titleEn} ${m.subtitleAr} ${m.subtitleEn}`.toLowerCase().includes(q));
-  }, [modules, moduleSearch]);
+    const gates:Record<string,string>={support:'support',map:'live_map',students:'students',parents:'parents',drivers:'drivers',buses:'buses',routes:'routes',reports:'reports',import:'imports',alertsCenter:'notifications',qschoolIntegration:'erp_integration',teachers:'teachers',attendance:'attendance',trips:'trips',broadcasts:'notifications'};
+    const visible=modules.filter(m=>!gates[m.key]||(entitlements&&entitlements.school===schoolId&&entitlements.codes.includes(gates[m.key])));
+    if (!q) return visible;
+    return visible.filter((m) => `${m.titleAr} ${m.titleEn} ${m.subtitleAr} ${m.subtitleEn}`.toLowerCase().includes(q));
+  }, [modules, moduleSearch,schoolId,entitlements]);
 
   if (loading) {
     return (
@@ -1200,7 +1221,8 @@ export default function AdminHomeScreen({
           {!!moduleSearch && <Pressable onPress={() => setModuleSearch('')}><Ionicons name="close-circle" size={19} color="#8191A0" /></Pressable>}
         </View>
 
-        {schoolId&&<FleetDesk school={schoolId} key={schoolId} search={moduleSearch}/>}
+        {pendingFamilies>0&&entitlements?.school===schoolId&&<Pressable accessibilityRole="button" onPress={()=>navigation.navigate('AdminNotifications')} style={{marginTop:10,borderRadius:18,padding:17,backgroundColor:'#0a364e',borderStartColor:'#ffc342',borderStartWidth:5}}><Text style={{color:'#ffca54',fontSize:16,textAlign,fontWeight:'900'}}>{isRTL?'طلبات أولياء الأمور بانتظار قرارك':'Parent requests awaiting review'} · {pendingFamilies}</Text></Pressable>}
+        {schoolId&&<FleetDesk schoolName={schoolName} school={schoolId} key={schoolId} search={moduleSearch}/>}
         <View
           style={[
             styles.moduleGrid,

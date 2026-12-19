@@ -1,4 +1,5 @@
-import RoleGuide from '../../components/RoleGuide';
+import PushCheck from '../../components/PushCheck';
+
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -483,7 +484,8 @@ export default function TeacherSettingsScreen() {
         <Text style={[styles.footerText, { color: theme.colors.textSecondary }]}>
           Smart School Bus
         </Text>
-      <RoleGuide role="teacher"/>
+
+      <PushCheck/>
       </ScrollView>
 
       <Modal transparent animationType="slide" visible={profileOpen} onRequestClose={() => setProfileOpen(false)}>

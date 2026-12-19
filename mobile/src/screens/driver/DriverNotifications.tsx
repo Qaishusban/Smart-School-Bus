@@ -1,3 +1,4 @@
+import {useRoute as useNoticeRoute} from '@react-navigation/native';
 import {anchor} from '../../components/PageTour';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -120,6 +121,14 @@ export default function DriverNotifications() {
   const [draftToDate, setDraftToDate] = useState('');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<DriverNotificationItem | null>(null);
+  const noticeId=useNoticeRoute<any>().params?.notificationId;
+  const opened=React.useRef('');
+  useEffect(()=>{
+    if(!noticeId||opened.current===noticeId)return;
+    const match=notifications.find(x=>x.id===noticeId);
+    if(match){opened.current=noticeId;setSelected(match)}
+  },[noticeId,notifications]);
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 

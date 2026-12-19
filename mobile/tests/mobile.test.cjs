@@ -14,7 +14,7 @@ const id='12345678-4321-4000-8000-000000000001';
 function setup(){
  const calls=[],store=new Map(),history=[];
  const supabase={rpc:async(n,a)=>{calls.push([n,a]);return {data:{ok:true,role:'parent',user_id:id,school_id:'A',request:{id:1},preferences:a.p_preferences}}}};
- const notifications={getPermissionsAsync:async()=>({status:'granted'}),setNotificationHandler(){},getExpoPushTokenAsync:async()=>({data:'mock'}),clearLastNotificationResponseAsync:async()=>{},getLastNotificationResponseAsync:async()=>({notification:{request:{identifier:'one',content:{data:{role:'teacher'}}}}})};
+ const notifications={getPermissionsAsync:async()=>({status:'granted'}),setNotificationHandler(){},getExpoPushTokenAsync:async()=>({data:'mock'}),clearLastNotificationResponseAsync:async()=>{},getLastNotificationResponseAsync:async()=>({notification:{request:{identifier:'one',content:{data:{recipient_role:'teacher',recipient_linked_id:id,school_id:'A'}}}}})};
  const ref={isReady:()=>true,getRootState:()=>({routeNames:['RoleSelection']}),dispatch:x=>history.push(x)};
  const deps={'../lib/supabase':{supabase},'expo-constants':{expoConfig:{extra:{eas:{projectId:'test'}},ios:{buildNumber:'20'}}},'expo-secure-store':{setItemAsync:async(k,v)=>store.set(k,v),getItemAsync:async k=>store.get(k),deleteItemAsync:async k=>store.delete(k)},'expo-crypto':{getRandomBytesAsync:async n=>require('node:crypto').randomBytes(n)},'expo-notifications':notifications,'react-native':{Platform:{OS:'ios'}},'@react-navigation/native':{CommonActions:{navigate:x=>x},createNavigationContainerRef:()=>ref}};
  deps['../lib/sessionTransport']=load('lib/sessionTransport',{});
@@ -61,6 +61,7 @@ test('logout during push registration cancels pending writes',async()=>{
 });
 test('tap deferred until matching role is mounted and handled once',async()=>{
  const {push,ref,nav,history}=setup();
+ push.bindRecipient({role:'teacher',id,school_id:'A'});
  await push.openLastNotificationResponseIfAny();assert.equal(history.length,0);
  ref.getRootState=()=>({routeNames:['TeacherTabs']});
  nav.flushPendingNotificationNavigation();await push.openLastNotificationResponseIfAny();
@@ -385,4 +386,28 @@ test('fuel setup, coverage review, closed lock and Arabic input',()=>{
 test('same route groups respect period, activation, execution order',()=>{
  const g={route_id:'R',trip_period:'morning',is_active:true};
  assert.deepEqual(ordered([{...g,execution_order:2},{...g,is_active:false},{...g,trip_period:'evening'},{...g,execution_order:1}],'R','morning').map(x=>x.execution_order),[1,2]);
+});
+test('push presentation and tap require the same school, user and role',()=>{
+ const {push,history,ref}=setup();
+ const data={recipient_linked_id:id,recipient_role:'admin',school_id:'A'};
+ assert.equal(push.matchesRecipient(data),false);
+ push.bindRecipient({id,role:'school_admin',school_id:'A'});
+ assert.equal(push.matchesRecipient(data),true);
+ for(const changes of [{school_id:'B'},{recipient_role:'driver'},{recipient_linked_id:'other'}])assert.equal(push.matchesRecipient({...data,...changes}),false);
+ ref.getRootState=()=>({routeNames:['AdminTabs']});
+ push.bindRecipient(null);
+ assert.equal(push.matchesRecipient(data),false);
+ assert.equal(history.length,0);
+});
+test('lost end response rechecks active state without a second mutation',async()=>{
+ const {rounds,supabase,context,active}=roundFixture();let ends=0;
+ supabase.rpc=async n=>{if(n==='driver_restore_round_v2')return {data:ends?{ok:true,active:false}:active};ends++;throw Error('timeout')};
+ assert.equal((await rounds.finishRound(context)).already_closed,true);assert.equal(ends,1);
+});
+test('completion cannot skip onboard or unresolved students',async()=>{
+ const {rounds,supabase,context,active}=roundFixture();
+ for(const error of ['STUDENTS_STILL_ON_BUS','ROUND_STUDENTS_INCOMPLETE']){
+  supabase.rpc=async n=>({data:n==='driver_restore_round_v2'?active:{ok:false,error}});
+  await assert.rejects(rounds.finishRound(context),new RegExp(error));
+ }
 });

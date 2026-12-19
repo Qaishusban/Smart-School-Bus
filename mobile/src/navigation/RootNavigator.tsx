@@ -23,8 +23,7 @@ import {
   useAuth,
 } from '../hooks/useAuth';
 
-import StartupSplash
-  from '../screens/auth/StartupSplash';
+import BrandLaunch from '../components/BrandLaunch';
 
 import RoleSelectionScreen
   from '../screens/auth/RoleSelectionScreen';
@@ -65,72 +64,15 @@ const Stack =
 /* Loading                                                                    */
 /* -------------------------------------------------------------------------- */
 
-function LoadingScreen() {
-  return (
-    <View
-      style={
-        styles.loading
-      }
-    >
-      <ActivityIndicator
-        size="large"
-        color="#F7B83A"
-      />
-    </View>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/* Navigator                                                                  */
-/* -------------------------------------------------------------------------- */
-
 export default function RootNavigator() {
   const {
     user,
     loading,
   } = useAuth();
 
-  const [
-    splashFinished,
-    setSplashFinished,
-  ] =
-    useState(false);
-
   const [screen,setScreen]=useState('');
   const changed=()=>{setScreen(navigationRef.getCurrentRoute()?.name??'');flushPendingNotificationNavigation()};
-  const finishSplash =
-    useCallback(
-      () => {
-        setSplashFinished(
-          true
-        );
-      },
-      []
-    );
-
-  if (
-    !splashFinished
-  ) {
-    return (
-      <StartupSplash
-        duration={
-          4500
-        }
-        onFinish={
-          finishSplash
-        }
-      />
-    );
-  }
-
-  if (
-    loading
-  ) {
-    return (
-      <LoadingScreen />
-    );
-  }
-
+  if(loading)return <BrandLaunch/>;
   return (
     <View style={{flex:1}}>
     <NavigationContainer

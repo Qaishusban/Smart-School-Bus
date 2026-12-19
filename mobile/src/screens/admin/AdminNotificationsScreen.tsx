@@ -1,3 +1,4 @@
+import {useRoute as useNoticeRoute} from '@react-navigation/native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -113,6 +114,14 @@ export default function AdminNotificationsScreen() {
   const [rows, setRows] = useState<Row[]>([]);
   const [requests, setRequests] = useState<Map<string, ParentRequest>>(new Map());
   const [selected, setSelected] = useState<Row | null>(null);
+  const noticeId=useNoticeRoute<any>().params?.notificationId;
+  const opened=React.useRef('');
+  useEffect(()=>{
+    if(!noticeId||opened.current===noticeId)return;
+    const match=rows.find(x=>x.id===noticeId);
+    if(match){opened.current=noticeId;setSelected(match)}
+  },[noticeId,rows]);
+
   const [filter, setFilter] = useState<Filter>('all');
   const [draftFilter, setDraftFilter] = useState<Filter>('all');
   const [filtersVisible, setFiltersVisible] = useState(false);
@@ -154,7 +163,7 @@ export default function AdminNotificationsScreen() {
       ]);
 
       if (notificationResult.error) throw notificationResult.error;
-      if (requestResult.error) throw requestResult.error;
+      // The alert inbox remains available if the requests permission is absent.
 
       const requestMap = new Map<string, ParentRequest>();
       (requestResult.data ?? []).forEach((row: ParentRequest) => requestMap.set(String(row.id), row));
@@ -209,6 +218,7 @@ export default function AdminNotificationsScreen() {
 
   const unread = useMemo(() => rows.filter((x) => x.is_read !== true).length, [rows]);
 
+  const awaiting=rows.filter(row=>isParentRequest(row)&&normalize(requests.get(requestId(row)??'')?.status??row.data?.status)==='pending').length;
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     return rows.filter((row) => {
@@ -323,6 +333,8 @@ export default function AdminNotificationsScreen() {
         {unread > 0 && <Pressable onPress={() => void markAllRead()} style={styles.readAll}><Ionicons name="checkmark-done" size={20} color="#082338" /></Pressable>}
       </View>
 
+      {!!awaiting&&<Pressable onPress={()=>{setSearch('');setFilter(filter==='needs_action'?'all':'needs_action');setFromDate('');setToDate('')}} style={{backgroundColor:'#0b3b50',padding:14,borderRadius:14,marginHorizontal:16}}>
+        <Text style={{textAlign,color:'#ffca57',fontWeight:'900'}}>{filter==='needs_action'?(isRTL?'عرض الكل':'Show all'):(isRTL?'طلبات تنتظر قرارك':'Awaiting your decision')+' · '+awaiting}</Text></Pressable>}
       <View style={[styles.search, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, flexDirection: direction }]}>
         <Ionicons name="search" size={18} color="#8493A0" />
         <TextInput

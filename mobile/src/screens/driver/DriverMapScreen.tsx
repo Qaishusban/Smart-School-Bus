@@ -1916,17 +1916,19 @@ export default function DriverMapScreen({
     routeId,
   ]);
 
+  const finishing=useRef(false),autoRetryAt=useRef(0);
   async function endTrip(options?: {
     automatic?: boolean;
   }) {
     if (
       !context ||
       !tripActive ||
-      ending
+      ending || finishing.current || (options?.automatic && Date.now()<autoRetryAt.current)
     ) {
       return;
     }
 
+    finishing.current=true;
     try {
       setEnding(
         true
@@ -1934,9 +1936,9 @@ export default function DriverMapScreen({
 
       const location =
         currentLocation ??
-        (await getCurrentDriverLocation());
+        (await getCurrentDriverLocation().catch(()=>null));
 
-      await endDriverTrip(
+      const closed=await endDriverTrip(
         context,
         location
       );
@@ -1965,21 +1967,28 @@ export default function DriverMapScreen({
 
       if (!options?.automatic) {
         Alert.alert(
-          isRTL
+          closed?.already_closed?(isRTL?'لا توجد رحلة نشطة حاليًا':'No active trip remains'):isRTL
             ? 'تم إنهاء الرحلة'
             : 'Trip Ended'
         );
       }
     } catch (error: any) {
+      autoRetryAt.current=Date.now()+60000;
+      const code=String(error?.message??'');
+      const onboard=code.includes('STUDENTS_STILL_ON_BUS');
+      if(onboard)setActiveTab('picked');
+      else if(code.includes('ROUND_STUDENTS_INCOMPLETE'))setActiveTab('on_route');
       Alert.alert(
         isRTL
           ? 'تعذر إنهاء الرحلة'
           : 'Unable to End Trip',
 
-        error?.message ??
-          String(error)
+        onboard?(isRTL?'أكّد نزول الطلاب بعد تسليمهم بأمان.':'Confirm safe drop-off for students on board.'):
+        code.includes('ROUND_STUDENTS_INCOMPLETE')?(isRTL?'راجع حالات الطلاب المتبقية وسجّل التسليم أو الغياب.':'Review pending stops and confirm delivery or absence.'):
+        (isRTL?'لم يتأكد إغلاق الجولة. حدّث بيانات الرحلة قبل المحاولة مجددًا.':'Could not confirm closure. Refresh the trip before retrying.')
       );
     } finally {
+      finishing.current=false;
       setEnding(
         false
       );

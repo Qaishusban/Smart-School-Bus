@@ -1,3 +1,4 @@
+import {useRoute as useNoticeRoute} from '@react-navigation/native';
 import {anchor} from '../../components/PageTour';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -110,6 +111,14 @@ export default function TeacherNotificationsScreen() {
 
   const [rows, setRows] = useState<TeacherNotificationItem[]>([]);
   const [selected, setSelected] = useState<TeacherNotificationItem | null>(null);
+  const noticeId=useNoticeRoute<any>().params?.notificationId;
+  const opened=React.useRef('');
+  useEffect(()=>{
+    if(!noticeId||opened.current===noticeId)return;
+    const match=rows.find(x=>x.id===noticeId);
+    if(match){opened.current=noticeId;setSelected(match)}
+  },[noticeId,rows]);
+
   const [filter, setFilter] = useState<Filter>('all');
   const [draftFilter, setDraftFilter] = useState<Filter>('all');
   const [filtersVisible, setFiltersVisible] = useState(false);

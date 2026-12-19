@@ -233,6 +233,13 @@ function device(){
   return installation??=loadInstallation().catch(error=>{installation=undefined;throw error});
 }
 
+let recipient:PushIdentity|null=null;
+export function bindRecipient(user:PushIdentity|null){recipient=user;++generation}
+export function matchesRecipient(data:Record<string,any>){
+ const role=normalizeRole(data.recipient_role??data.role);
+ return !!recipient&&!!role&&role===normalizeRole(recipient.role)&&!!recipient.school_id&&
+ data.school_id===recipient.school_id&&!!recipient.id&&data.recipient_linked_id===recipient.id;
+}
 export function configurePushNotificationPresentation() {
   if (
     presentationConfigured
@@ -245,19 +252,10 @@ export function configurePushNotificationPresentation() {
 
   Notifications.setNotificationHandler({
     handleNotification:
-      async () => ({
-        shouldShowBanner:
-          true,
-
-        shouldShowList:
-          true,
-
-        shouldPlaySound:
-          true,
-
-        shouldSetBadge:
-          true,
-      }),
+      async notification=>{
+        const show=matchesRecipient(notification.request.content.data);
+        return {shouldShowBanner:show,shouldShowList:show,shouldPlaySound:show,shouldSetBadge:show};
+      },
   });
 }
 
@@ -502,6 +500,8 @@ function handleNotificationResponse(
   response:
     Notifications.NotificationResponse
 ) {
+  const payload=pushData(response)??{};
+  if(!matchesRecipient(payload))return;
   const key=response.notification.request.identifier;
   if(key && key===lastTap)return;
   lastTap=key;

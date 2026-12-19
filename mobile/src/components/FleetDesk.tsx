@@ -13,12 +13,31 @@ import {alerts,dates,numeric,mileage,fuelMissing,ordered} from '../services/flee
 import {anchor} from './PageTour';
 type R=Record<string,any>;
 type Choice=[string,string];
-export default function FleetDesk({school,search=''}:{school:string;search?:string}){
+export default function FleetDesk({school,schoolName='',search=''}:{school:string;schoolName?:string;search?:string}){
  const {user}=useAuth(),{isRTL:a}=useLanguage(),{theme:{colors:c}}=useAppTheme();
  const driver=user?.role==='driver',t=(ar:string,en:string)=>a?ar:en;
  const [features,F]=useState<R>({}),[tab,T]=useState(''),[data,D]=useState<R>({}),[values,V]=useState<R>({});
  const [busy,B]=useState(false),[error,E]=useState(''),[form,H]=useState(''),[month,M]=useState(0);
  const [members,S]=useState<string[]>([]);
+ const [pendingCounts,count]=useState<Record<string,number>>({});
+ useEffect(()=>{
+   if(driver||tab||!school||!user)return;
+   let live=true;
+   async function read(){
+    const values:Record<string,number>={};
+    await Promise.all(['maintenance','replacement'].map(async k=>{
+     if(!features[k]||!features[k+'.approve'])return;
+     try{
+      const rows=await rpc('sb_admin_list_'+(k==='maintenance'?'maintenance':'replacements')+'_v1',{...period(0),p_status:'pending'});
+      values[k]=Array.isArray(rows)?rows.length:0;
+     }catch{}
+    }));
+    if(live)count(values);
+   }
+   void read();
+   return ()=>{live=false};
+ },[driver,features,school,tab,user?.id]);
+ const [selection,select]=useState<string[]>([]),[help,guide]=useState(false);
  const lock=useRef(false),epoch=useRef(0);
  const label={color:c.text,textAlign:a?'right' as const:'left' as const,fontSize:15,lineHeight:23};
  const line={flexDirection:a?'row-reverse' as const:'row' as const,alignItems:'center' as const,flexWrap:'wrap' as const,gap:8};
@@ -46,15 +65,21 @@ export default function FleetDesk({school,search=''}:{school:string;search?:stri
     const codes=['fuel.configure','fuel.approve','maintenance.approve','maintenance.complete','replacement.approve'];
     await Promise.all(codes.map(async code=>{flags[code]=await rpc('sb_has_school_permission_v1',{p_permission_code:'school.fleet.'+code}).catch(()=>false)===true}));
    }
+   if(!driver){
+    const {data}=await supabase.rpc('get_school_effective_features',{p_school_id:school});
+    const has=(code:string)=>Array.isArray(data)&&data.some(x=>x.code===code&&x.allowed===true);
+    flags.privacy=flags.privacy&&has('notifications');
+    flags.groups=flags.groups&&has('advanced_trip_groups');
+   }
    const r=await rpc(driver?'sb_driver_fleet_features_v1':'sb_admin_fleet_features_v1');
-   if(live)F({...flags,fuel:!driver&&r.fuel,config:!driver&&r.fuel&&flags['fuel.configure'],maintenance:r.maintenance,replacement:r.replacement_entitled,ready:r.replacement_ready});
+   if(live)F({...flags,export:!driver&&r.can_export===true,fuel:!driver&&r.fuel,config:!driver&&r.fuel&&flags['fuel.configure'],maintenance:r.maintenance,replacement:r.replacement_entitled,ready:r.replacement_ready});
   })().catch(()=>{if(live)F({failed:true})});
   return ()=>{live=false;epoch.current++};
  },[school,user?.id,driver]);
  const [refresh,Rerun]=useState(0);
  useEffect(()=>{
   const version=++epoch.current;
-  D({});V({});H('');E('');S([]);
+  select([]);guide(false);D({});V({});H('');E('');S([]);
   if(!tab)return;
   B(true);
   (async()=>{
@@ -103,14 +128,44 @@ export default function FleetDesk({school,search=''}:{school:string;search?:stri
  const keys=Object.keys(tr).filter(k=>features[k]===true&&(!search||[tr[k],names[k],'الأسطول','fleet'].join(' ').toLowerCase().includes(search.toLowerCase())));
  if(features.failed)return <Text style={label}>{t('تعذر التحقق من خدمات الأسطول','Fleet access check failed')}</Text>;
  if(!keys.length&&!tab)return null;
+ const documents=!driver&&features.export&&['fuel','maintenance','replacement'].includes(tab)&&!!data.rows?.length;
+ const selected=(data.rows??[]).filter((r:R)=>selection.includes(r.id));
+ async function output(mode:string){
+  if(lock.current||!user||!documents||!selected.length)return;
+  const version=epoch.current;
+  lock.current=true;B(true);
+  try{
+   if(!(await checkSchoolAccess(user)).allowed)throw Error();
+   const access=await rpc('sb_admin_fleet_features_v1');
+   if(!access.can_export||!access[tab==='replacement'?'replacement_entitled':tab])throw Error();
+   const {exportFleet}=await import('../services/fleetExport');
+   if(version===epoch.current)await exportFleet(selected,schoolName,title(tab),a,mode);
+  }catch{Alert.alert(t('تعذر التصدير. تحقق من الصلاحيات وتوفّر المشاركة.','Export failed. Verify permissions and sharing availability.'))}finally{lock.current=false;B(false)}
+ }
+ const tips:Record<string,string>={
+ fuel:t('تأكد من وقود الحافلة وسعر يوم الرحلة. راجع المسافة وسجّل سبب أي تعديل قبل الاعتماد.','Check bus fuel and the trip-day price. Explain any distance change before approval.'),
+ config:t('اختر الحافلة ثم النوع واللترات لكل 100 كم. أضف سعر اللتر مع تاريخ سريانه.','Choose bus, type and L/100 km. Enter a dated unit price.'),
+ maintenance:driver?t('اختر الحافلة والأولوية واكتب العطل وبيّن إن كانت الحافلة متوقفة.','Choose the bus, priority, fault and availability.'):t('راجع الطلب والتكلفة، ثم اعتمد أو ارفض. سجّل الورشة والتكلفة الفعلية قبل الإغلاق.','Review the estimate. Approve or reject, then record workshop and actual cost before closeout.'),
+ replacement:t('حدّد الحافلة والمسار والتواريخ والفترة. يبقى التعيين الأصلي حتى تأكيد البديل.','Check bus, route, dates and period. Assignment stays unchanged until replacement is confirmed.'),
+ privacy:t('اختر ما يصل للأهل فقط ثم احفظ.','Choose incident types for parents and save.'),
+ groups:t('اختر المسار والفترة، ثم أضف المجموعات ورتبها وحدّد طلابها.','Choose route and period, then create groups, order them and select students.')};
  return <View collapsable={false} ref={anchor('fleet')} style={{...card,marginVertical:12}}>
  <View style={line}><Ionicons name="bus" color="#ecac28" size={24}/><Text style={{...label,fontWeight:'900',fontSize:18}}>{t('الأسطول والتشغيل','Fleet operations')}</Text></View>
- <View style={line}>{keys.map(k=>btn(title(k),()=>section(k)))}</View>
+ <View style={{flexDirection:a?'row-reverse':'row',gap:10,flexWrap:'wrap'}}>{keys.map(k=><Pressable key={k} onPress={()=>section(k)} style={({pressed})=>({flexBasis:'46%',flexGrow:1,padding:15,minHeight:94,gap:10,borderRadius:18,backgroundColor:pressed?'#165b71':'#0a3249',alignItems:a?'flex-end':'flex-start'})}>
+ <Ionicons name={k==='fuel'?'speedometer':k==='maintenance'?'construct':k==='replacement'?'swap-horizontal':k==='groups'?'people':k==='privacy'?'notifications':'options'} size={23} color="#ffc04a"/>
+ <Text style={{...label,color:'white',fontWeight:'800'}}>{title(k)}</Text>
+ {!!pendingCounts[k]&&<Text style={{fontWeight:'900',color:'#ffcb56'}}>{pendingCounts[k]} · {t('بانتظار قرار هذا الشهر','Pending this month')}</Text>}
+ </Pressable>)}</View>
  <Modal visible={!!tab} animationType="slide" onRequestClose={()=>T('')}>
  <SafeAreaView style={{flex:1,backgroundColor:c.background,padding:14}}>
  <View style={line}>{btn(t('رجوع','Back'),()=>T(''))}<Text style={{...label,flex:1,fontWeight:'900'}}>{title(tab)}</Text>{btn('↻',()=>Rerun(n=>n+1))}</View>
  <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:12,paddingVertical:14}}>
  {!driver&&['fuel','maintenance','replacement'].includes(tab)&&<View style={line}>{[0,-1].map(x=>btn(x?t('الشهر السابق','Previous month'):t('هذا الشهر','This month'),()=>M(x),month===x))}</View>}
+ <View style={{...card,backgroundColor:'#0c344d'}}><Pressable accessibilityRole="button" onPress={()=>guide(!help)}><Text style={{...label,color:'#ffca5a',fontWeight:'800'}}>{help?'− ':'＋ '}{t('طريقة الاستخدام','How to use')}</Text></Pressable>{help&&<Text style={{...label,color:'white',lineHeight:23}}>{tips[tab]}</Text>}</View>
+ {documents&&!busy&&<View style={line}>
+ {btn(selection.length?t('مسح التحديد','Clear'):t('تحديد الكل','Select all'),()=>select(selection.length?[]:data.rows.map((r:R)=>r.id)))}
+ {selected.length>0&&<>{btn('Excel · '+selected.length,()=>void output('xlsx'))}{btn('PDF',()=>void output('pdf'))}{btn(t('طباعة','Print'),()=>void output('print'),true)}</>}
+ </View>}
  {busy?<ActivityIndicator/>:error?<Text style={label}>{error}</Text>:<>
  {tab==='privacy'&&data.privacy&&<View style={card}>
  <Text style={label}>{t('هذه سياسة المدرسة لبلاغات الرحلات الموجهة لأولياء الأمور. لا تغيّر إعدادات جهاز المدير ولا ترسل بلاغات قديمة.','School policy for parent trip incidents. This does not change manager device preferences or resend old alerts.')}</Text>
@@ -186,7 +241,9 @@ export default function FleetDesk({school,search=''}:{school:string;search?:stri
  {(data.rows??[]).map((r:R)=>{
  const pending=r.status==='pending_review',maintenance=tab==='maintenance';
  const decide=(action:string)=>rpc('sb_fleet_decide_maintenance_v1',{p_request_id:r.id,p_action:action,p_notes:values.note||null,p_cost:['approve','complete'].includes(action)?numeric(needed('cost')):null,p_workshop:values.workshop||null,p_ready:!!values.ready});
- return <View key={r.id} style={card}>
+ return <View key={r.id} style={{...card,borderStartColor:pending||r.status==='pending'?'#e8a521':'#428883',borderStartWidth:4}}>
+ {(pending||r.status==='pending')&&<Text style={{...label,color:c.text,fontWeight:'900'}}>{t('◷ بانتظار المراجعة','◷ Awaiting review')}</Text>}
+ {documents&&btn(selection.includes(r.id)?t('✓ محدد','✓ Selected'):t('تحديد للتصدير','Select for export'),()=>select(v=>v.includes(r.id)?v.filter(x=>x!==r.id):[...v,r.id]),selection.includes(r.id))}
  <Text style={{...label,fontWeight:'800'}}>{r.bus_number??r.original_bus_number} · {r.trip_date??r.request_number??r.starts_on} · {r.status}</Text>
  <Text style={label}>{r.driver_name} {r.route_name} {r.description??r.reason} {r.ends_on}</Text>
  {tab==='fuel'&&<>

@@ -1,3 +1,4 @@
+import BrandLaunch from './BrandLaunch';
 import React, {
   ReactNode,
   useCallback,
@@ -161,27 +162,7 @@ export default function AppUpdateGate({
       [policy]
     );
 
-  if (checking) {
-    return (
-      <View
-        style={[
-          styles.loading,
-          {
-            backgroundColor:
-              isDark
-                ? '#07131F'
-                : '#F5F8FB',
-          },
-        ]}
-      >
-        <ActivityIndicator
-          size="large"
-          color="#F7B83A"
-        />
-      </View>
-    );
-  }
-
+  if (checking)return <BrandLaunch/>;
   const title =
     language === 'ar'
       ? policy?.titleAr

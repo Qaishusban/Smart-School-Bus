@@ -1,7 +1,8 @@
 import 'react-native-gesture-handler';
 
 import React, { useEffect } from 'react';
-import { StatusBar } from 'react-native';
+import * as Notifications from "expo-notifications";
+import { AppState, StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AuthProvider } from './src/contexts/AuthContext';
@@ -12,7 +13,7 @@ import RootNavigator from './src/navigation/RootNavigator';
 import AppUpdateGate from './src/components/AppUpdateGate';
 
 import {
-  attachPushNotificationListeners,
+  bindRecipient,attachPushNotificationListeners,
   configurePushNotificationPresentation,
   openLastNotificationResponseIfAny,
   registerForPushNotifications,
@@ -21,11 +22,11 @@ import {
 configurePushNotificationPresentation();
 
 function PushBootstrap() {
-  const { user } = useAuth();
+  const { user,loading } = useAuth();
 
   useEffect(() => {
     const detach = attachPushNotificationListeners();
-    void openLastNotificationResponseIfAny();
+
     return detach;
   }, []);
 
@@ -41,7 +42,7 @@ function PushBootstrap() {
             ? user.driver_id ?? user.id
             : user.id;
 
-    void registerForPushNotifications({
+    const identity={
       id: linkedId,
       role: user.role,
       full_name: user.full_name ?? user.name ?? null,
@@ -53,8 +54,31 @@ function PushBootstrap() {
         user.raw && typeof user.raw === 'object'
           ? (user.raw as Record<string, any>)
           : null,
-    }).catch(()=>console.warn('[push] notification setup unavailable'));
-  }, [user]);
+    };
+    bindRecipient(identity);
+    void openLastNotificationResponseIfAny();
+    let alive=true,running=false,retry=false,delay=6000,last=0;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    async function sync(){
+      if(!alive)return;
+      if(running){retry=true;return}
+      running=true;
+      clearTimeout(timer);
+      const result=await registerForPushNotifications(identity).catch(()=>null);
+      running=false;
+      if(!alive)return;
+      if(result?.saved){delay=6000;last=Date.now()}
+      if(retry){retry=false;void sync()}
+      else if(!result?.saved&&result?.permission!=='denied'&&delay<=96000){
+        timer=setTimeout(()=>{if(AppState.currentState==='active')void sync()},delay);
+        delay*=2;
+      }
+    }
+    void sync();
+    const listener=Notifications.addPushTokenListener(()=>void sync());
+    const focus=AppState.addEventListener('change',state=>{if(state==='active'&&Date.now()-last>60000&&!running)void sync()});
+    return ()=>{alive=false;clearTimeout(timer);listener.remove();focus.remove();bindRecipient(null)};
+  }, [user,loading]);
 
   return null;
 }

@@ -1,4 +1,5 @@
-import RoleGuide from '../../components/RoleGuide';
+import PushCheck from '../../components/PushCheck';
+
 import React, {
   useCallback,
   useEffect,
@@ -1422,7 +1423,8 @@ export default function ParentSettingsScreen() {
         >
           Smart School Bus
         </Text>
-      <RoleGuide role="parent"/>
+
+      <PushCheck/>
       </ScrollView>
 
       {/* ================= EDIT MODAL ================= */}
