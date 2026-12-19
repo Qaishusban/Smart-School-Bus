@@ -10,6 +10,7 @@ import { ThemeProvider, useAppTheme } from './src/theme/ThemeContext';
 import { LanguageProvider } from './src/i18n/LanguageContext';
 import { useAuth } from './src/hooks/useAuth';
 import RootNavigator from './src/navigation/RootNavigator';
+import Welcome45 from './src/components/Welcome45';
 import AppUpdateGate from './src/components/AppUpdateGate';
 
 import {
@@ -59,12 +60,15 @@ function PushBootstrap() {
     void openLastNotificationResponseIfAny();
     let alive=true,running=false,retry=false,delay=6000,last=0;
     let timer:ReturnType<typeof setTimeout>|undefined;
+    let queued:Notifications.DevicePushToken|undefined;
+    let observed='';
     async function sync(){
       if(!alive)return;
       if(running){retry=true;return}
       running=true;
       clearTimeout(timer);
-      const result=await registerForPushNotifications(identity).catch(()=>null);
+      const current=queued;queued=undefined;
+      const result=await registerForPushNotifications(identity,current).catch(()=>null);
       running=false;
       if(!alive)return;
       if(result?.saved){delay=6000;last=Date.now()}
@@ -75,7 +79,13 @@ function PushBootstrap() {
       }
     }
     void sync();
-    const listener=Notifications.addPushTokenListener(()=>void sync());
+    const listener=Notifications.addPushTokenListener(token=>{
+      const key=String(token.data);
+      if(!key||key===observed)return;
+      observed=key;queued=token;
+      if(running){retry=true;return}
+      void sync();
+    });
     const focus=AppState.addEventListener('change',state=>{if(state==='active'&&Date.now()-last>60000&&!running)void sync()});
     return ()=>{alive=false;clearTimeout(timer);listener.remove();focus.remove();bindRecipient(null)};
   }, [user,loading]);
@@ -84,6 +94,8 @@ function PushBootstrap() {
 }
 
 function AppContent() {
+  const [welcome,setWelcome]=React.useState(true);
+  const done=React.useCallback(()=>setWelcome(false),[]);
   const { isDark, theme } = useAppTheme();
 
   return (
@@ -96,9 +108,9 @@ function AppContent() {
       <AuthProvider>
         <PushBootstrap />
 
-        <AppUpdateGate>
+        {welcome?<Welcome45 done={done}/>:<AppUpdateGate>
           <RootNavigator />
-        </AppUpdateGate>
+        </AppUpdateGate>}
       </AuthProvider>
     </>
   );

@@ -117,6 +117,7 @@ export type PushRegistrationResult = {
   linkedId?: string | null;
 
   saved?: boolean;
+  issue?:string;
 };
 
 /* -------------------------------------------------------------------------- */
@@ -216,6 +217,15 @@ function enqueue<T>(work:()=>Promise<T>) {
   queue=result.then(()=>undefined,()=>undefined);
   return result;
 }
+let expoIdentity:Promise<string>|undefined;
+async function localIdentifier(){
+ const key='smart_school_bus_expo_installation_v1';
+ const saved=await SecureStore.getItemAsync(key);
+ if(saved&&/^[0-9a-f]{32}$/.test(saved))return saved;
+ const raw=Array.from(await Crypto.getRandomBytesAsync(16),x=>x.toString(16).padStart(2,'0')).join('');
+ await SecureStore.setItemAsync(key,raw);
+ return raw;
+}
 async function loadInstallation():Promise<Installation>{
   const raw=await SecureStore.getItemAsync(PUSH_DEVICE_ID_KEY);
   if(raw){
@@ -269,19 +279,19 @@ async function saveUnifiedPushToken(user:PushIdentity,expoToken:string,attempt:n
   if(!role||!linkedId||generation!==attempt)throw Error('SESSION_CHANGED');
   const args={...await device(),p_token:role==='admin'?null:pinFor(role,linkedId)};
   const enrolled=await supabase.rpc('enroll_push_device_v1',args);
-  if(enrolled.error||!enrolled.data?.ok||generation!==attempt)throw Error('ENROLLMENT_FAILED');
+  if(enrolled.error||!enrolled.data?.ok||generation!==attempt)throw Error(enrolled.data?.error||'ENROLLMENT_FAILED');
   const res=await supabase.rpc('register_push_device_v2',{
     ...args,p_expo_push_token:expoToken,p_platform:Platform.OS,p_app_version:appVersion()
   });
-  if(res.error||!res.data?.ok||generation!==attempt)throw Error('REGISTRATION_FAILED');
+  if(res.error||!res.data?.ok||generation!==attempt)throw Error(res.data?.error||'REGISTRATION_FAILED');
   await SecureStore.setItemAsync(PUSH_TOKEN_KEY,expoToken);
   return {role,linkedId};
 }
 
 export async function registerForPushNotifications(
-  user?: PushIdentity | null
+  user?: PushIdentity | null, native?:Notifications.DevicePushToken
 ): Promise<PushRegistrationResult> {
-  const attempt=++generation;
+  const attempt=generation;
   configurePushNotificationPresentation();
 
   try {
@@ -332,14 +342,7 @@ export async function registerForPushNotifications(
     !linkedId
   ) {
     console.log(
-      '[push] unsupported identity:',
-      {
-        role:
-          user.role,
-
-        id:
-          user.id,
-      }
+      '[push] unsupported identity'
     );
 
     return {
@@ -427,12 +430,12 @@ export async function registerForPushNotifications(
   }
 
   try {
-    const response =
-      await Notifications
-        .getExpoPushTokenAsync({
-          projectId:
-            easProjectId,
-        });
+    const raw=await (expoIdentity??=localIdentifier().catch(e=>{expoIdentity=undefined;throw e}));
+    if(attempt!==generation)throw Error('SESSION_CHANGED');
+    // Keep one Expo installation identifier per protected app installation.
+
+    const deviceId=[raw.slice(0,8),raw.slice(8,12),'4'+raw.slice(13,16),'a'+raw.slice(17,20),raw.slice(20)].join('-');
+    const response=await Notifications.getExpoPushTokenAsync({projectId:easProjectId,deviceId,devicePushToken:native});
 
     const token =
       response.data;
@@ -457,8 +460,9 @@ export async function registerForPushNotifications(
   } catch (
     error: any
   ) {
-    console.warn('[push] registration failed');
+    const issue=String(error?.message);
     return {
+      issue:['DEVICE_LOGOUT_REQUIRED','DEVICE_RECORD_CONFLICT','TOKEN_BOUND_TO_OTHER_DEVICE','INVALID_SESSION','ADMIN_SESSION_REQUIRED','SESSION_CHANGED','SESSION_NOT_FOUND','UNAUTHORIZED','PIN_SESSION_REQUIRED','INVALID_DEVICE_CREDENTIAL','DEVICE_SECRET_MISMATCH','ENROLLMENT_FAILED','REGISTRATION_FAILED'].includes(issue)?issue:'EXPO_TOKEN',
       token:
         null,
 

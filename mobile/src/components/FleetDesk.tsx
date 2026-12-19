@@ -10,6 +10,8 @@ import {pinFor} from '../services/liveSession';
 import {checkSchoolAccess} from '../services/schoolAccessService';
 import {period,fuelValue} from '../services/driverFuel';
 import {alerts,dates,numeric,mileage,fuelMissing,ordered} from '../services/fleetActions';
+import Banner45 from './Banner45';
+import {fuelPreview} from '../services/fleetActions';
 import {anchor} from './PageTour';
 type R=Record<string,any>;
 type Choice=[string,string];
@@ -19,6 +21,8 @@ export default function FleetDesk({school,schoolName='',search=''}:{school:strin
  const [features,F]=useState<R>({}),[tab,T]=useState(''),[data,D]=useState<R>({}),[values,V]=useState<R>({});
  const [busy,B]=useState(false),[error,E]=useState(''),[form,H]=useState(''),[month,M]=useState(0);
  const [members,S]=useState<string[]>([]);
+ const [pendingOnly,only]=useState(false);
+ const allPending={p_from:'1900-01-01',p_to:'9999-12-31',p_status:'pending'};
  const [pendingCounts,count]=useState<Record<string,number>>({});
  useEffect(()=>{
    if(driver||tab||!school||!user)return;
@@ -28,16 +32,16 @@ export default function FleetDesk({school,schoolName='',search=''}:{school:strin
     await Promise.all(['maintenance','replacement'].map(async k=>{
      if(!features[k]||!features[k+'.approve'])return;
      try{
-      const rows=await rpc('sb_admin_list_'+(k==='maintenance'?'maintenance':'replacements')+'_v1',{...period(0),p_status:'pending'});
+      const rows=await rpc('sb_admin_list_'+(k==='maintenance'?'maintenance':'replacements')+'_v1',allPending);
       values[k]=Array.isArray(rows)?rows.length:0;
      }catch{}
     }));
     if(live)count(values);
    }
-   void read();
-   return ()=>{live=false};
+   void read();const timer=setInterval(read,60000);
+   return ()=>{live=false;clearInterval(timer)};
  },[driver,features,school,tab,user?.id]);
- const [selection,select]=useState<string[]>([]),[help,guide]=useState(false);
+ const [selection,select]=useState<string[]>([]);
  const lock=useRef(false),epoch=useRef(0);
  const label={color:c.text,textAlign:a?'right' as const:'left' as const,fontSize:15,lineHeight:23};
  const line={flexDirection:a?'row-reverse' as const:'row' as const,alignItems:'center' as const,flexWrap:'wrap' as const,gap:8};
@@ -79,7 +83,7 @@ export default function FleetDesk({school,schoolName='',search=''}:{school:strin
  const [refresh,Rerun]=useState(0);
  useEffect(()=>{
   const version=++epoch.current;
-  select([]);guide(false);D({});V({});H('');E('');S([]);
+  select([]);D({});V({});H('');E('');S([]);
   if(!tab)return;
   B(true);
   (async()=>{
@@ -91,13 +95,13 @@ export default function FleetDesk({school,schoolName='',search=''}:{school:strin
    if(tab==='groups')return await rpc('admin_trip_groups_workspace_v1');
    if(tab==='config')return await rpc('sb_fleet_get_configuration_v1');
    if(tab==='fuel')return await rpc('sb_admin_fuel_report_v1',range);
-   const items=await rpc('sb_'+(driver?'driver':'admin')+'_list_'+(tab==='maintenance'?'maintenance':'replacements')+'_v1',driver?{}:range);
+   const items=await rpc('sb_'+(driver?'driver':'admin')+'_list_'+(tab==='maintenance'?'maintenance':'replacements')+'_v1',driver?{}:pendingOnly?allPending:range);
    const opts=driver?await rpc('sb_driver_fleet_options_v1'):tab==='replacement'&&features.ready&&features['replacement.approve']?await rpc('sb_admin_fleet_replacement_options_v1'):{};
    return {...opts,rows:items};
   })().then(result=>{if(version===epoch.current){D(result);V({...result.privacy})}}).catch(()=>{if(version===epoch.current)E(t('تعذر تحميل القسم. راجع الصلاحيات والاتصال.','Could not load. Check permissions and connection.'))}).finally(()=>{if(version===epoch.current)B(false)});
- },[tab,month,refresh,school]);
+ },[tab,month,refresh,school,pendingOnly]);
  const put=(k:string,x:any)=>V(v=>({...v,[k]:x}));
- const btn=(s:string,action:()=>void,on=false,key=s)=><Pressable key={key} accessibilityRole="button" disabled={busy} onPress={action} style={{backgroundColor:on?'#ffbf37':c.surface2,borderRadius:13,paddingHorizontal:12,paddingVertical:10,borderColor:c.border,borderWidth:1}}><Text style={{...label,color:on?'#092e44':c.text,fontWeight:'700'}}>{s}</Text></Pressable>;
+ const btn=(s:string,action:()=>void,on=false,key=s)=><Pressable key={key} accessibilityRole="button" disabled={busy} onPress={action} style={{backgroundColor:on?'#ffbf37':c.surface2,borderRadius:13,flexGrow:1,alignItems:"center",paddingHorizontal:12,paddingVertical:11,borderColor:c.border,borderWidth:1}}><Text style={{...label,color:on?'#092e44':c.text,fontWeight:'700'}}>{s}</Text></Pressable>;
  const field=(k:string,s:string,number=false)=><View><Text style={label}>{s}</Text><TextInput accessibilityLabel={s} value={values[k]??''} keyboardType={number?'decimal-pad':'default'} placeholderTextColor={c.textSecondary} onChangeText={x=>put(k,x)} style={{...label,borderColor:c.border,borderWidth:1,padding:11,borderRadius:12,backgroundColor:c.surface2}}/></View>;
  const pick=(k:string,options:Choice[])=><View style={line}>{options.map(([id,name])=>btn(name,()=>put(k,id),values[k]===id,id))}</View>;
  const switcher=(k:string,s:string)=><View key={k} style={line}><Switch accessibilityLabel={s} value={values[k]===true} onValueChange={x=>put(k,x)}/><Text style={{...label,flex:1}}>{s}</Text></View>;
@@ -120,7 +124,7 @@ export default function FleetDesk({school,schoolName='',search=''}:{school:strin
  }
  const act=(s:string,run:()=>Promise<any>)=>btn(s,()=>confirm(s,run),true);
  const busPick=<View style={line}>{(data.buses??[]).filter((b:R)=>b.is_active!==false).map((b:R)=>btn(t('باص ','Bus ')+b.bus_number,()=>V({bus:b.bus_id??b.id,type:b.fuel_type,rate:b.liters_per_100km==null?'':String(b.liters_per_100km)}),values.bus===(b.bus_id??b.id),b.bus_id??b.id))}</View>;
- const section=(k:string)=>{T(k);M(0)};
+ const section=(k:string)=>{only(false);T(k);M(0)};
  const periods:Choice[]=[['morning',t('صباح','Morning')],['afternoon',t('مساء','Afternoon')]];
  const orders=ordered(data.groups??[],values.route,values.period);
  const move=(idx:number)=>{const ids=orders.map(g=>g.id);[ids[idx-1],ids[idx]]=[ids[idx],ids[idx-1]];return rpc('admin_reorder_trip_groups_v1',{p_route_id:needed('route'),p_period:needed('period'),p_group_ids:ids})};
@@ -151,17 +155,21 @@ export default function FleetDesk({school,schoolName='',search=''}:{school:strin
  groups:t('اختر المسار والفترة، ثم أضف المجموعات ورتبها وحدّد طلابها.','Choose route and period, then create groups, order them and select students.')};
  return <View collapsable={false} ref={anchor('fleet')} style={{...card,marginVertical:12}}>
  <View style={line}><Ionicons name="bus" color="#ecac28" size={24}/><Text style={{...label,fontWeight:'900',fontSize:18}}>{t('الأسطول والتشغيل','Fleet operations')}</Text></View>
+ {!driver&&Object.keys(pendingCounts).length>0&&<View style={{...card,backgroundColor:'#07354e'}}>
+ <Text style={{...label,fontWeight:'900',color:'#ffce53'}}>{t('طلبات السائقين بانتظار المراجعة','Driver requests to review')} · {Object.values(pendingCounts).reduce((a,b)=>a+b,0)}</Text>
+ <View style={line}>{Object.entries(pendingCounts).map(([key,n])=>btn(title(key)+' · '+n,()=>{M(0);only(true);T(key)},!!n,key))}</View>
+ </View>}
  <View style={{flexDirection:a?'row-reverse':'row',gap:10,flexWrap:'wrap'}}>{keys.map(k=><Pressable key={k} onPress={()=>section(k)} style={({pressed})=>({flexBasis:'46%',flexGrow:1,padding:15,minHeight:94,gap:10,borderRadius:18,backgroundColor:pressed?'#165b71':'#0a3249',alignItems:a?'flex-end':'flex-start'})}>
  <Ionicons name={k==='fuel'?'speedometer':k==='maintenance'?'construct':k==='replacement'?'swap-horizontal':k==='groups'?'people':k==='privacy'?'notifications':'options'} size={23} color="#ffc04a"/>
  <Text style={{...label,color:'white',fontWeight:'800'}}>{title(k)}</Text>
- {!!pendingCounts[k]&&<Text style={{fontWeight:'900',color:'#ffcb56'}}>{pendingCounts[k]} · {t('بانتظار قرار هذا الشهر','Pending this month')}</Text>}
+ {!!pendingCounts[k]&&<Text style={{fontWeight:'900',color:'#ffcb56'}}>{pendingCounts[k]} · {t('بانتظار القرار','Pending')}</Text>}
  </Pressable>)}</View>
  <Modal visible={!!tab} animationType="slide" onRequestClose={()=>T('')}>
  <SafeAreaView style={{flex:1,backgroundColor:c.background,padding:14}}>
- <View style={line}>{btn(t('رجوع','Back'),()=>T(''))}<Text style={{...label,flex:1,fontWeight:'900'}}>{title(tab)}</Text>{btn('↻',()=>Rerun(n=>n+1))}</View>
- <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:12,paddingVertical:14}}>
- {!driver&&['fuel','maintenance','replacement'].includes(tab)&&<View style={line}>{[0,-1].map(x=>btn(x?t('الشهر السابق','Previous month'):t('هذا الشهر','This month'),()=>M(x),month===x))}</View>}
- <View style={{...card,backgroundColor:'#0c344d'}}><Pressable accessibilityRole="button" onPress={()=>guide(!help)}><Text style={{...label,color:'#ffca5a',fontWeight:'800'}}>{help?'− ':'＋ '}{t('طريقة الاستخدام','How to use')}</Text></Pressable>{help&&<Text style={{...label,color:'white',lineHeight:23}}>{tips[tab]}</Text>}</View>
+ <Banner45 title={title(tab)} back={()=>T('')} icon={tab==='fuel'?'speedometer':tab==='config'?'water':tab==='maintenance'?'construct':tab==='replacement'?'swap-horizontal':'people'}/>
+ <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:12,paddingTop:14,paddingBottom:88}}>
+ {!driver&&['fuel','maintenance','replacement'].includes(tab)&&<View style={line}>{[0,-1].map(x=>btn(x?t('الشهر السابق','Previous month'):t('هذا الشهر','This month'),()=>{only(false);M(x)},!pendingOnly&&month===x))}
+ {tab!=='fuel'&&features[tab+'.approve']&&btn(t('المعلّقة','Pending'),()=>only(true),pendingOnly)}</View>}
  {documents&&!busy&&<View style={line}>
  {btn(selection.length?t('مسح التحديد','Clear'):t('تحديد الكل','Select all'),()=>select(selection.length?[]:data.rows.map((r:R)=>r.id)))}
  {selected.length>0&&<>{btn('Excel · '+selected.length,()=>void output('xlsx'))}{btn('PDF',()=>void output('pdf'))}{btn(t('طباعة','Print'),()=>void output('print'),true)}</>}
@@ -236,8 +244,9 @@ export default function FleetDesk({school,schoolName='',search=''}:{school:strin
  {field('from',t('من YYYY-MM-DD','From YYYY-MM-DD'))}{field('to',t('حتى YYYY-MM-DD','To YYYY-MM-DD'))}{field('reason',t('سبب الاستبدال','Reason'))}
  {act(t('إرسال طلب بديل','Request replacement'),()=>rpc('sb_driver_request_replacement_v1',{p_bus_id:needed('bus'),p_route_id:needed('route'),p_period:needed('period'),p_reason:needed('reason'),...dates(needed('from'),needed('to'))}))}
  </>}</View>}
+ {tab==='fuel'&&data.rows?.length>0&&<FuelTotal rows={data.rows} a={a}/>}
  {tab==='fuel'&&<Text style={label}>{t('اللترات = كم معتمدة × معدل الحافلة ÷ ١٠٠. التكلفة = اللترات × سعر اللتر يوم الجولة.','Liters = approved km × rate / 100. Cost = liters × price on trip date.')}</Text>}
- {data.rows?.length===0&&<Text style={label}>{t('لا توجد سجلات','No records')}</Text>}
+ {data.rows?.length===0&&<View style={{...card,paddingVertical:30,alignItems:'center'}}><View style={{backgroundColor:c.surface2,padding:20,borderRadius:60}}><Ionicons name={tab==='replacement'?'bus':'clipboard'} size={46} color="#2784c3"/><Ionicons style={{position:'absolute',bottom:0,right:0}} name="checkmark-circle" size={28} color="#129c67"/></View><Text style={{...label,fontWeight:'900',fontSize:18}}>{t('لا توجد سجلات','No records')}</Text></View>}
  {(data.rows??[]).map((r:R)=>{
  const pending=r.status==='pending_review',maintenance=tab==='maintenance';
  const decide=(action:string)=>rpc('sb_fleet_decide_maintenance_v1',{p_request_id:r.id,p_action:action,p_notes:values.note||null,p_cost:['approve','complete'].includes(action)?numeric(needed('cost')):null,p_workshop:values.workshop||null,p_ready:!!values.ready});
@@ -249,6 +258,7 @@ export default function FleetDesk({school,schoolName='',search=''}:{school:strin
  {tab==='fuel'&&<>
  <Text style={label}>GPS {fuelValue(r.gps_distance_km)} km · {r.gps_coverage_percent??'—'}%</Text>
  <Text style={label}>{fuelValue(r.approved_distance_km)} km · {fuelValue(r.estimated_liters)} L · {t('التكلفة','Cost')} {fuelValue(r.fuel_amount)}</Text>
+ {pending&&fuelPreview(r)&&<Text style={{...label,fontWeight:'800'}}>{t('التقدير قبل الاعتماد','Before approval')} · {fuelPreview(r)?.liters.toFixed(3)} L · {fuelPreview(r)?.amount.toFixed(3)} JOD</Text>}
  {pending&&fuelMissing(r)&&<Text style={label}>{t('راجع نوع الوقود ومعدل الباص الفعلي والسعر الساري بتاريخ الرحلة في إعداد الوقود. استكمل فقط بعد التأكد من تطابق المعدل التاريخي.','Check actual bus fuel, rate and price on trip date. Fill only after confirming the historical rate.')}</Text>}
  {pending&&(fuelMissing(r)?features['fuel.configure']&&act(t('استكمال البيانات دون اعتماد','Fill without approval'),()=>rpc('sb_fleet_repair_pending_mileage_v1',{p_mileage_id:r.id})):features['fuel.approve']&&btn(t('مراجعة المسافة','Review mileage'),()=>openRow(r)))}
  {form===r.id&&<>{field('km',t('المسافة الفعلية كم','Actual km'),true)}{field('note',t('سبب التعديل أو نقص التغطية','Reason for adjustment or low coverage'))}
@@ -275,6 +285,22 @@ export default function FleetDesk({school,schoolName='',search=''}:{school:strin
  })}
  </>}
  </ScrollView>
+ <View style={{...line,justifyContent:'space-between',paddingTop:6}}>
+ {btn(t('تحديث','Refresh'),()=>Rerun(n=>n+1))}
+ <Pressable accessibilityLabel={t('شرح الصفحة','Page tour')} accessibilityRole="button" onPress={()=>Alert.alert(title(tab),tips[tab])} style={{padding:10,borderRadius:26,backgroundColor:'#063650',borderWidth:2,borderColor:'white',elevation:4}}><Ionicons name="compass" size={25} color="#ffc338"/></Pressable>
+ </View>
  </SafeAreaView></Modal>
+ </View>
+}
+
+export function FuelTotal({rows,a}:{rows:R[];a:boolean}){
+ const pending=rows.filter(r=>r.status==='pending_review');
+ const estimates=pending.map(r=>fuelPreview(r)).filter(x=>x!=null);
+ const sum=(k:'km'|'amount'|'liters')=>estimates.reduce((n,r)=>n+(r?.[k]??0),0).toFixed(3);
+ const due=rows.filter(r=>r.status==='approved').reduce((n,r)=>n+Number(r.fuel_amount??0),0);
+ return <View style={{padding:16,borderRadius:18,backgroundColor:'#063753',gap:8}}>
+ <Text style={{color:'#ffcd5a',fontWeight:'900',textAlign:a?'right':'left',fontSize:17}}>{a?'المستحق المعتمد غير المدفوع':'Approved and unpaid'} · {due.toFixed(3)} JOD</Text>
+ {!!pending.length&&<Text style={{color:'white',lineHeight:23,textAlign:a?'right':'left'}}>{a?'تقدير الجولات بانتظار الاعتماد':'Estimated pending trips'} · {estimates.length}/{pending.length}{'\n'}{estimates.length?sum('km')+' km  ·  '+sum('liters')+' L  ·  '+sum('amount')+' JOD':'—'}</Text>}
+ {estimates.length<pending.length&&<Text style={{color:'#ffdb85'}}>{a?'استُبعدت الجولات التي تنقصها مسافة أو معدل أو سعر.':'Incomplete mileage, rates or prices excluded.'}</Text>}
  </View>
 }

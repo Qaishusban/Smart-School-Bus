@@ -275,6 +275,7 @@ function statusOrder(
   ];
 }
 
+import History45 from '../../components/History45';
 export default function DriverStudentsScreen({
   navigation,
 }: any) {
@@ -413,6 +414,7 @@ export default function DriverStudentsScreen({
       false
     );
 
+  const [history45,show45]=React.useState(false);
   const driverId =
     user?.id ??
     null;
@@ -2976,6 +2978,7 @@ const schoolLogo =
         </View>
       </Modal>
 
+      {driverId&&<History45 id={driverId} school={schoolName} open={history45} close={()=>show45(false)}/>}
       <Modal
         visible={
           exportVisible
@@ -3006,6 +3009,10 @@ const schoolLogo =
               },
             ]}
           >
+            <Pressable accessibilityRole="button" onPress={()=>{setExportVisible(false);setTimeout(()=>show45(true),380)}} style={{backgroundColor:'#073b55',borderRadius:15,padding:14,marginBottom:8}}>
+             <Text style={{color:'#ffca39',fontWeight:'900',textAlign}}>{isRTL?'تقرير الحركات حسب الفترة والطالب':'History by date, shift and student'}</Text>
+             <Text style={{color:'white',textAlign,marginTop:4}}>{isRTL?'من تاريخ إلى تاريخ · صباحي ومسائي · Excel و PDF':'Date range · AM / PM · Excel & PDF'}</Text>
+            </Pressable>
             <View
               style={[
                 styles.modalHeader,

@@ -1,3 +1,5 @@
+import {fuelPreview} from '../services/fleetActions';
+import {FuelTotal} from './FleetDesk';
 import {anchor} from './PageTour';
 import {pinFor} from '../services/liveSession';
 import {supabase} from '../lib/supabase';
@@ -43,6 +45,8 @@ export default function DriverFuelCard({id,rtl}:{id:string;rtl:boolean}){
   },[allowed,id,month,refresh]);
   if(allowed===null)return <Pressable accessibilityRole="button" style={{padding:16}} onPress={()=>{permit(undefined);again(x=>x+1)}}><Text style={label}>{t('تعذر التحقق من خدمة الوقود. اضغط لإعادة المحاولة','Fuel access unavailable. Tap to retry')}</Text></Pressable>;
   if(!allowed)return null;
+  const provisional=result?.rows.map(r=>fuelPreview(r)).filter(x=>x!=null)??[];
+  const summary=provisional.length?t('تقديري · ','Estimate · ')+provisional.reduce((n,x)=>n+(x?.km??0),0).toFixed(2)+' km · '+provisional.reduce((n,x)=>n+(x?.amount??0),0).toFixed(3)+' JOD':null;
   return <AppCard style={{marginVertical:14}}>
     <Pressable ref={anchor('fuel')} accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>{if(open)choose(0);toggle(!open)}}
       style={({pressed})=>({...line,backgroundColor:'#093952',padding:16,borderRadius:18,overflow:'hidden',transform:[{scale:pressed?.985:1}]})}>
@@ -50,7 +54,7 @@ export default function DriverFuelCard({id,rtl}:{id:string;rtl:boolean}){
       <Ionicons name="speedometer-outline" color="#FFD273" size={28}/>
       <View style={{flex:1}}>
         <Text style={{...label,color:'#fff',fontSize:17,fontWeight:'800'}}>{t('المسافة والوقود','Mileage & fuel')}</Text>
-        <Text style={{...label,color:'#C6E7F2'}}>{result?.rows.length?`${result.liters} ${t('لتر','L')}  ·  ${result.km} ${t('كم','km')}`:t('ملخص الشهر · عرض التفاصيل','This month · Details')}</Text>
+        <Text style={{...label,color:'#C6E7F2'}}>{summary?summary:result?.rows.length?`${result.liters} ${t('لتر','L')}  ·  ${result.km} ${t('كم','km')}`:t('ملخص الشهر · عرض التفاصيل','This month · Details')}</Text>
       </View>
       <Ionicons name={open?'chevron-up':'chevron-down'} color="#fff" size={18}/>
     </Pressable>
@@ -68,6 +72,7 @@ export default function DriverFuelCard({id,rtl}:{id:string;rtl:boolean}){
       <Text style={{...label,color:c.textSecondary}}>{t('GPS مسافة مسجّلة وليست معتمدة. اللترات = المسافة المعتمدة × معدل الباص ÷ ١٠٠. التكلفة = اللترات × سعر يوم الرحلة.','GPS is measured distance. Liters = approved km × rate / 100. Cost = liters × trip-day price.')}</Text>
       {result===undefined?<ActivityIndicator color={c.primary}/>:!result?<Text style={label}>{t('التقرير غير متاح. تحقق من الاتصال وتفعيل خدمة الوقود.','Report unavailable. Check connectivity and fuel access.')}</Text>:
         !result.rows.length?<Text style={label}>{t('لا توجد جولات محتسبة لهذه الفترة. قد تستغرق المعالجة عدة دقائق.','No processed trips for this period. Processing can take several minutes.')}</Text>:<>
+        <FuelTotal rows={result.rows} a={rtl}/>
         <View style={{...line,flexWrap:'wrap'}}>
           {[[t('كم معتمدة','Approved km'),result.km],[t('لترات','Liters'),result.liters],[t('مستحق','Payable'),result.payable],[t('مدفوع','Paid'),result.paid]].map(([key,value])=>
             <View key={key} style={{flexGrow:1,flexBasis:'43%',backgroundColor:c.surface2,padding:12,borderRadius:16}}>

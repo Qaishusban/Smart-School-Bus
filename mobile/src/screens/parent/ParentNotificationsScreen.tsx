@@ -1,3 +1,6 @@
+import {useFocusEffect as useVisibleInbox} from '@react-navigation/native';
+import {AppState as InboxState} from 'react-native';
+import * as Incoming45 from 'expo-notifications';
 import React, {
   useCallback,
   useEffect,
@@ -615,9 +618,22 @@ export default function ParentNotificationsScreen({
       ]
     );
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const latestLoad45=React.useRef(load);
+  latestLoad45.current=load;
+  useVisibleInbox(React.useCallback(()=>{
+    let live=true,active=false,queued=false;
+    async function refresh(){
+      if(!live||InboxState.currentState==='background')return;
+      if(active){queued=true;return}
+      active=true;
+      try{await latestLoad45.current(false)}finally{active=false;if(queued&&live){queued=false;void refresh()}}
+    }
+    void refresh();
+    const timer=setInterval(refresh,45000);
+    const focus=InboxState.addEventListener('change',s=>{if(s==='active')void refresh()});
+    const push=Incoming45.addNotificationReceivedListener(()=>void refresh());
+    return ()=>{live=false;clearInterval(timer);focus.remove();push.remove()};
+  },[user?.id,user?.school_id]));
 
   useEffect(() => {
     if (!user?.id) {

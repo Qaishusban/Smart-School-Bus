@@ -1,4 +1,5 @@
 import {supabase} from '../../lib/supabase';
+import FamilyDesk45 from '../../components/FamilyDesk45';
 import FleetDesk from '../../components/FleetDesk';
 import {anchor} from '../../components/PageTour';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
@@ -422,7 +423,7 @@ export default function AdminHomeScreen({
     [data]
   );
 
-  const [pendingFamilies,updatePending]=useState(0);
+  const [pendingFamilies,updatePending]=useState(-1);
   const [entitlements,grant]=useState<{school:string,codes:string[]}>();
   useEffect(()=>{
    let live=true;
@@ -432,12 +433,12 @@ export default function AdminHomeScreen({
     if(!live)return;
     const codes=!error&&Array.isArray(data)?data.filter(r=>r.allowed===true).map(r=>r.code):[];
     grant({school:schoolId!,codes});
-    if(codes.includes('parents')&&codes.includes('notifications')){
+    if(codes.includes('parents')){
      const res=await supabase.rpc('admin_list_parent_requests_v2',{p_school_id:schoolId,p_limit:1,p_offset:0,p_status:'pending'});
-     if(live)updatePending(!res.error&&res.data?.permissions?.approve===true?Number(res.data.total??0):0);
-    }else updatePending(0);
+     if(live)updatePending(!res.error&&res.data?.permissions?.approve===true?Number(res.data.total??0):-1);
+    }else updatePending(-1);
    }
-   updatePending(0);void refresh();const timer=setInterval(refresh,120000);
+   updatePending(-1);void refresh();const timer=setInterval(refresh,60000);
    return ()=>{live=false;clearInterval(timer)};
   },[schoolId]);
   const filteredModules = useMemo(() => {
@@ -824,6 +825,9 @@ export default function AdminHomeScreen({
             />
           </View>
         </View>
+
+        {schoolId&&pendingFamilies>=0&&entitlements?.school===schoolId&&<FamilyDesk45 school={schoolId} key={'requests'+schoolId} n={pendingFamilies} update={updatePending}/>}
+        {schoolId&&<FleetDesk schoolName={schoolName} school={schoolId} key={schoolId}/>}
 
         {/* KPI area */}
         <SectionTitle
@@ -1221,8 +1225,6 @@ export default function AdminHomeScreen({
           {!!moduleSearch && <Pressable onPress={() => setModuleSearch('')}><Ionicons name="close-circle" size={19} color="#8191A0" /></Pressable>}
         </View>
 
-        {pendingFamilies>0&&entitlements?.school===schoolId&&<Pressable accessibilityRole="button" onPress={()=>navigation.navigate('AdminNotifications')} style={{marginTop:10,borderRadius:18,padding:17,backgroundColor:'#0a364e',borderStartColor:'#ffc342',borderStartWidth:5}}><Text style={{color:'#ffca54',fontSize:16,textAlign,fontWeight:'900'}}>{isRTL?'طلبات أولياء الأمور بانتظار قرارك':'Parent requests awaiting review'} · {pendingFamilies}</Text></Pressable>}
-        {schoolId&&<FleetDesk schoolName={schoolName} school={schoolId} key={schoolId} search={moduleSearch}/>}
         <View
           style={[
             styles.moduleGrid,

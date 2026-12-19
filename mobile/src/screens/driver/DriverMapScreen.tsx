@@ -1976,7 +1976,7 @@ export default function DriverMapScreen({
       autoRetryAt.current=Date.now()+60000;
       const code=String(error?.message??'');
       const onboard=code.includes('STUDENTS_STILL_ON_BUS');
-      if(onboard)setActiveTab('picked');
+      if(onboard)reviewBoarding();
       else if(code.includes('ROUND_STUDENTS_INCOMPLETE'))setActiveTab('on_route');
       Alert.alert(
         isRTL
@@ -2079,13 +2079,14 @@ export default function DriverMapScreen({
     tripMode,
   ]);
 
+  function reviewBoarding(){
+    setActiveTab('picked');
+    setSelectedStudentId(pickedStudents[0]?.student_id??null);
+    animateSheet(true);
+  }
   function confirmEndTrip() {
     if (pickedStudents.length) {
-      setActiveTab('picked');
-      Alert.alert(
-        isRTL ? 'طلاب على متن الباص' : 'Students on board',
-        isRTL ? 'أكد تسليم كل طالب بعد نزوله بأمان قبل إنهاء الجولة.' : 'Confirm each safe drop-off before ending the round.'
-      );
+      reviewBoarding();
       return;
     }
     Alert.alert(
@@ -2175,9 +2176,7 @@ export default function DriverMapScreen({
         ? 'تأكيد العملية'
         : 'Confirm Action',
 
-      actionCopy(
-        status
-      ),
+      studentName(item)+' · '+actionCopy(status),
 
       [
         {
@@ -2207,6 +2206,7 @@ export default function DriverMapScreen({
     );
   }
 
+  const savingRef=React.useRef(false);
   async function executeStudentAction(
     item:
       DriverRouteStudent,
@@ -2220,6 +2220,8 @@ export default function DriverMapScreen({
       return;
     }
 
+    if(savingRef.current||ending)return;
+    savingRef.current=true;
     try {
       setStudentSaving(
         item.student_id
@@ -2303,6 +2305,7 @@ export default function DriverMapScreen({
           String(error)
       );
     } finally {
+      savingRef.current=false;
       setStudentSaving(
         null
       );
@@ -3253,10 +3256,12 @@ export default function DriverMapScreen({
                   false
                 }
               >
+                {activeTab==='picked'&&pickedStudents.length>0&&<Text style={{color:theme.colors.text,textAlign,margin:8,fontWeight:'700'}}>{isRTL?'بعد النزول الآمن، أكّد تسليم كل طالب ثم أنهِ الجولة.':'Confirm each safe drop-off before ending the trip.'}</Text>}
                 {visibleList.map(
                   (
                     item
                   ) => (
+                    <View key={item.student_id}>
                     <StudentRow
                       key={
                         item.route_student_id
@@ -3288,6 +3293,10 @@ export default function DriverMapScreen({
                         )
                       }
                     />
+                    {activeTab==='picked'&&tripActive&&isBoarded(item)&&!isDelivered(item)&&<Pressable disabled={!!studentSaving||ending} onPress={()=>requestStudentAction(item,'delivered')} style={{padding:12,borderRadius:14,backgroundColor:'#087655',marginBottom:14}}>
+                     <Text style={{color:'white',textAlign:'center',fontWeight:'800'}}>{(isRTL?'تأكيد النزول الآمن · ':'Confirm safe drop-off · ')+studentName(item)}</Text>
+                    </Pressable>}
+                    </View>
                   )
                 )}
               </ScrollView>
@@ -3543,9 +3552,7 @@ export default function DriverMapScreen({
             )}
 
             <Pressable
-              disabled={
-                ending
-              }
+              disabled={ending||!!studentSaving}
               onPress={
                 confirmEndTrip
               }

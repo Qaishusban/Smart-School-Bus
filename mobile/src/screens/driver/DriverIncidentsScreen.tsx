@@ -265,7 +265,10 @@ function formatDateTime(
   );
 }
 
+import Banner45 from '../../components/Banner45';
+import {useNavigation as useBack45} from '@react-navigation/native';
 export default function DriverIncidentsScreen() {
+  const back45=useBack45();
   const {
     user,
   } = useAuth();
@@ -805,88 +808,8 @@ export default function DriverIncidentsScreen() {
         },
       ]}
     >
-      <View
-        style={[
-          styles.header,
-          {
-            backgroundColor:
-              theme.colors.surface,
-            borderColor:
-              theme.colors.border,
-            flexDirection:
-              direction,
-          },
-        ]}
-      >
-        <View
-          style={
-            styles.headerIcon
-          }
-        >
-          <Ionicons
-            name="warning"
-            size={23}
-            color="#B42318"
-          />
-        </View>
-
-        <View
-          style={{
-            flex: 1,
-          }}
-        >
-          <Text
-            style={[
-              styles.headerTitle,
-              {
-                color:
-                  theme.colors.text,
-                textAlign,
-              },
-            ]}
-          >
-            {isRTL
-              ? 'بلاغات السائق'
-              : 'Driver Reports'}
-          </Text>
-
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.headerSub,
-              {
-                color:
-                  theme.colors.textSecondary,
-                textAlign,
-              },
-            ]}
-          >
-            {dashboard?.bus?.bus_number
-              ? isRTL
-                ? `الباص ${dashboard.bus.bus_number}`
-                : `Bus ${dashboard.bus.bus_number}`
-              : isRTL
-              ? 'إرسال ومتابعة البلاغات'
-              : 'Submit and review reports'}
-          </Text>
-        </View>
-
-        <Pressable
-          onPress={
-            openForm
-          }
-          style={
-            styles.addButton
-          }
-        >
-          <Ionicons
-            name="add"
-            size={23}
-            color="#FFFFFF"
-          />
-        </Pressable>
-      </View>
-
+      <Banner45 icon="warning" title={isRTL?'بلاغات السائق':'Driver reports'} back={()=>back45.goBack()}/>
+      <Pressable onPress={openForm} style={{margin:12,alignItems:'center',backgroundColor:'#ffc632',borderRadius:15,padding:13}}><Text style={{fontWeight:'900',color:'#072f49'}}>{isRTL?'+ إضافة بلاغ':'+ New report'}</Text></Pressable>
       <View
         style={[
           styles.summaryRow,

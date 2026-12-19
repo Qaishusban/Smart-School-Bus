@@ -411,3 +411,32 @@ test('completion cannot skip onboard or unresolved students',async()=>{
   await assert.rejects(rounds.finishRound(context),new RegExp(error));
  }
 });
+test('fuel estimates use trip price, skip missing data and exclude settled rows',()=>{
+ const f=load('services/fleetActions',{}).fuelPreview;
+ const row={status:'pending_review',gps_distance_km:125,liters_per_100km:20,price_per_liter:.7,fuel_type:'diesel'};
+ assert.deepEqual(f(row),{km:125,liters:25,amount:17.5});
+ for(const delta of [{status:'approved'},{status:'paid'},{price_per_liter:null},{gps_distance_km:null},{liters_per_100km:0}])assert.equal(f({...row,...delta}),null);
+});
+test('device failure reason kept but no token delivered to UI',async()=>{
+ const {push,supabase}=setup();
+ supabase.rpc=async n=>n==='enroll_push_device_v1'?{data:{ok:true}}:{data:{ok:false,error:'TOKEN_BOUND_TO_OTHER_DEVICE'}};
+ const r=await push.registerForPushNotifications({id,role:'school_admin',school_id:'A'});
+ assert.equal(r.issue,'TOKEN_BOUND_TO_OTHER_DEVICE');assert.equal(r.saved,false);assert.equal(r.token,null);
+});
+test('one stable anonymous installation id for token refresh; no role or secret in Expo options',async()=>{
+ const {push,notifications,calls}=setup(), options=[];
+ notifications.getExpoPushTokenAsync=async o=>{options.push(o);return {data:'mock'}};
+ const u={id,role:'school_admin'};
+ await push.registerForPushNotifications(u);
+ await push.registerForPushNotifications(u,{type:'ios',data:'refreshed'});
+ assert.equal(options[0].deviceId,options[1].deviceId);
+ assert.match(options[1].deviceId,/^[a-f0-9-]{36}$/);
+ assert.equal(options[1].devicePushToken.data,'refreshed');
+ assert.ok(!JSON.stringify(options).includes(calls[0][1].p_device_secret));
+ assert.ok(!JSON.stringify(options).includes(id));
+});
+test('estimated cost rounds once per trip at 3 decimals',()=>{
+ const f=load('services/fleetActions',{}).fuelPreview;
+ const x=f({status:'pending_review',gps_distance_km:9.96,liters_per_100km:18,price_per_liter:.73,fuel_type:'diesel'});
+ assert.equal(x.amount,1.309);
+});
