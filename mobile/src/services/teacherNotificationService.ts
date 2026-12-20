@@ -227,7 +227,8 @@ export async function getTeacherNotifications(args: {
   const limit = args.limit ?? 200;
   if (!args.teacherId) return [];
 
-  const scope = await teacherScope(args.teacherId, args.schoolId).catch(error => {
+  const token = pinFor('teacher', args.teacherId);
+  const scopePromise = teacherScope(args.teacherId, args.schoolId).catch(error => {
     if (error?.code !== '42501') throw error;
     return {route:null,studentIds:[]};
   });
@@ -241,8 +242,8 @@ export async function getTeacherNotifications(args: {
 
   if (args.schoolId) directQuery = directQuery.eq('school_id', args.schoolId);
 
-  const [direct, studentResult, syntheticRequests] = await Promise.all([
-    directQuery,
+  const [scope, direct] = await Promise.all([scopePromise, directQuery]);
+  const [studentResult, syntheticRequests] = await Promise.all([
     scope.studentIds.length
       ? supabase
           .from('bus_notifications')
@@ -259,6 +260,7 @@ export async function getTeacherNotifications(args: {
     }),
   ]);
 
+  if (pinFor('teacher', args.teacherId) !== token) throw new Error('SESSION_CHANGED');
   if (direct.error && direct.error.code !== '42501') throw direct.error;
   if (studentResult.error) console.log('[teacher notifications] route notifications:', studentResult.error.message);
 

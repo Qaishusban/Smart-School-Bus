@@ -70,7 +70,7 @@ test('tap deferred until matching role is mounted and handled once',async()=>{
 test('native build wins over stale Expo metadata',async()=>{
  const {deps,supabase}=setup();
  deps['expo-application']={nativeBuildVersion:'24',nativeApplicationVersion:'1.1'};
- const query={select:()=>query,eq:()=>query,maybeSingle:async()=>({data:{platform:'ios',latest_version:'1.1',minimum_build:22,latest_build:24,store_url:null,title_ar:null,title_en:null,message_ar:null,message_en:null,is_active:true}})};
+ const query={select:()=>query,eq:()=>query,abortSignal:(signal)=>{assert.ok(signal instanceof AbortSignal);return query},maybeSingle:async()=>({data:{platform:'ios',latest_version:'1.1',minimum_build:22,latest_build:24,store_url:null,title_ar:null,title_en:null,message_ar:null,message_en:null,is_active:true}})};
  supabase.from=()=>query;
  const policy=await load('services/appUpdateService',deps).getAppUpdatePolicy();
  assert.equal(policy.currentBuild,24);assert.equal(policy.forceUpdate,false);

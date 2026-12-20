@@ -2,14 +2,14 @@ import React,{useEffect,useRef} from 'react';
 import {Animated,ImageBackground,Image,Text,View,StyleSheet} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {Ionicons} from '@expo/vector-icons';
-export default function Welcome45({done}:{done:()=>void}){
+export default function Welcome45({done,ready}:{done:()=>void;ready:()=>void}){
  const progress=useRef(new Animated.Value(0)).current;
  useEffect(()=>{
   const anim=Animated.timing(progress,{toValue:1,duration:5000,useNativeDriver:false});
-  anim.start();const timer=setTimeout(done,5000);
+  anim.start();const timer=setTimeout(()=>{ready();done()},5000);
   return ()=>{clearTimeout(timer);anim.stop()};
- },[done,progress]);
- return <ImageBackground source={require('../../assets/splash-background.png')} resizeMode="cover" style={{...StyleSheet.absoluteFillObject,backgroundColor:'#286495',zIndex:200}}>
+ },[done,progress,ready]);
+ return <ImageBackground source={require('../../assets/splash-background.png')} resizeMode="cover" onLoadEnd={ready} style={{...StyleSheet.absoluteFillObject,backgroundColor:'#286495',zIndex:200}}>
   <SafeAreaView style={{flex:1,backgroundColor:'rgba(2,29,54,.21)',alignItems:'center',paddingHorizontal:20,justifyContent:'space-evenly'}}>
    <Image resizeMode="contain" source={require('../../assets/smart-school-bus-logo-transparent.png')} style={{width:'54%',height:'19%'}}/>
    <View style={{alignItems:'center'}}><Text adjustsFontSizeToFit numberOfLines={1} style={{...white,fontSize:30}}>رحلة آمنة .. لمستقبل أفضل</Text>

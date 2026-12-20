@@ -416,9 +416,12 @@ export async function getParentTrackingChildren(
   );
   const result:ParentTrackingChild[]=[];
   const seen=new Set<string>();
-  for(const student of data.students as AnyRow[]){
-    if(!student.id||student.school_id!==schoolId||student.is_active===false||seen.has(student.id))continue;
+  const eligibleStudents = (data.students as AnyRow[]).filter(student => {
+    if(!student.id||student.school_id!==schoolId||student.is_active===false||seen.has(student.id))return false;
     seen.add(student.id);
+    return true;
+  });
+  async function loadChild(student: AnyRow): Promise<ParentTrackingChild> {
     const link={parent_id:parentId,student_id:student.id,school_id:schoolId};
     const {data:round,error:roundError}=await supabase.rpc('parent_active_tracking_round_v1',{
       p_token:token,p_student_id:student.id
@@ -428,18 +431,22 @@ export async function getParentTrackingChildren(
     const routeId=active?.route_id??student.route_id;
     const candidate=routes.find(r=>r.id===routeId)??(await getStudentRoute(student));
     const route=candidate?.school_id===schoolId?candidate:null;
-    const attendance=await getAttendance(student.id);
-    const vehicle=active?.bus_id
-      ? (await supabase.from('buses').select('id,school_id,bus_number,number')
-          .setHeader('x-smart-bus-session',token).eq('school_id',schoolId)
-          .eq('id',active.bus_id).maybeSingle()).data
-      : await getStudentBus(student,route);
+    const [attendance, vehicle] = await Promise.all([
+      getAttendance(student.id),
+      active?.bus_id
+        ? supabase.from('buses').select('id,school_id,bus_number,number')
+            .setHeader('x-smart-bus-session',token).eq('school_id',schoolId)
+            .eq('id',active.bus_id).maybeSingle().then(result => result.data)
+        : getStudentBus(student,route),
+    ]);
     const bus=vehicle?.school_id===schoolId?vehicle:null;
+    const trackingRound = bus?.id && active?.bus_id===bus.id ? active : null;
 
     const [
       driver,
       teacher,
       school,
+      lastTrackingPoint,
     ] = await Promise.all([
       active?.driver_id?getOne('drivers','id',active.driver_id):getBusDriver(bus),
 
@@ -453,12 +460,10 @@ export async function getParentTrackingChildren(
         route,
         bus
       ),
+      trackingRound ? parentPoint(parentId,student.id,trackingRound) : Promise.resolve(null),
     ]);
 
-    const trackingRound = bus?.id && active?.bus_id===bus.id ? active : null;
-    const lastTrackingPoint = trackingRound ? await parentPoint(parentId,student.id,trackingRound) : null;
-
-    result.push({
+    return {
       link,
       parent,
       student,
@@ -472,8 +477,14 @@ export async function getParentTrackingChildren(
       liveLocation:null,
       lastTrackingPoint,
       lastSpeedLocation:null,
-    });
+    };
+  }
 
+  // A parent with several children should not wait for one child's network
+  // requests to finish before the next starts. Cap concurrency to three.
+  for (let i=0; i<eligibleStudents.length; i+=3) {
+    if (pinFor('parent',parentId)!==token) throw new Error('SESSION_CHANGED');
+    result.push(...await Promise.all(eligibleStudents.slice(i,i+3).map(loadChild)));
   }
   if(pinFor('parent',parentId)!==token)throw new Error('SESSION_CHANGED');
   return result;

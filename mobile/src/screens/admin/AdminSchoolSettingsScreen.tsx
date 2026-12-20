@@ -1,3 +1,4 @@
+import AppUpdateCheck from '../../components/AppUpdateCheck';
 import PushCheck from '../../components/PushCheck';
 import SchoolControls from '../../components/SchoolControls';
 
@@ -947,6 +948,7 @@ export default function AdminSchoolSettingsScreen() {
           Smart School Bus
         </Text>
 
+      <AppUpdateCheck/>
       <PushCheck/>
       </ScrollView>
 

@@ -122,6 +122,8 @@ export async function getAppUpdatePolicy(): Promise<AppUpdatePolicy | null> {
   const platform =
     Platform.OS as 'ios' | 'android';
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4500);
   const { data, error } = await supabase
     .from('app_release_control')
     .select(
@@ -140,7 +142,8 @@ export async function getAppUpdatePolicy(): Promise<AppUpdatePolicy | null> {
     )
     .eq('platform', platform)
     .eq('is_active', true)
-    .maybeSingle();
+    .abortSignal(controller.signal)
+    .maybeSingle().then(result => { clearTimeout(timeout); return result; }, error => { clearTimeout(timeout); throw error; });
 
   if (error) {
     console.log(

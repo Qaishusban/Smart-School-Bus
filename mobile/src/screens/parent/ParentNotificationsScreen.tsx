@@ -1,6 +1,4 @@
-import {useFocusEffect as useVisibleInbox} from '@react-navigation/native';
-import {AppState as InboxState} from 'react-native';
-import * as Incoming45 from 'expo-notifications';
+import { useLiveInboxRefresh } from '../../hooks/useLiveInboxRefresh';
 import React, {
   useCallback,
   useEffect,
@@ -40,13 +38,12 @@ import {
   useLanguage,
 } from '../../i18n/LanguageContext';
 
-import {
-  getParentTrackingChildren,
-} from '../../services/busService';
+import { pinFor } from '../../services/liveSession';
 
 import {
   ParentNotificationItem,
   getParentNotificationsFeed,
+  getParentNotificationScope,
   markAllParentNotificationsRead,
   markParentNotificationRead,
   subscribeParentNotifications,
@@ -499,8 +496,7 @@ export default function ParentNotificationsScreen({
       string | null
     >(null);
 
-  const load =
-    useCallback(
+  const fetchInbox = useCallback(
       async (
         refresh = false
       ) => {
@@ -520,57 +516,16 @@ export default function ParentNotificationsScreen({
           setRefreshing(
             true
           );
-        } else {
-          setLoading(true);
         }
 
         setError(null);
 
         try {
-          const children =
-            await getParentTrackingChildren(
-              user.id
-            );
-
-          const nextStudentIds =
-            Array.from(
-              new Set(
-                children
-                  .map(
-                    (item) =>
-                      item.student
-                        ?.id
-                  )
-                  .filter(
-                    Boolean
-                  )
-              )
-            ) as string[];
-
-          const nextSchoolIds =
-            Array.from(
-              new Set(
-                children
-                  .map(
-                    (item) =>
-                      item.school
-                        ?.id ??
-                      item.student
-                        ?.school_id
-                  )
-                  .filter(
-                    Boolean
-                  )
-              )
-            ) as string[];
-
-          setStudentIds(
-            nextStudentIds
-          );
-
-          setSchoolIds(
-            nextSchoolIds
-          );
+          const token = pinFor('parent', user.id);
+          const { studentIds: nextStudentIds, schoolIds: nextSchoolIds } =
+            await getParentNotificationScope(user.id);
+          setStudentIds(current => current.join('|') === nextStudentIds.join('|') ? current : nextStudentIds);
+          setSchoolIds(current => current.join('|') === nextSchoolIds.join('|') ? current : nextSchoolIds);
 
           const feed =
             await getParentNotificationsFeed(
@@ -586,9 +541,8 @@ export default function ParentNotificationsScreen({
               }
             );
 
-          setNotifications(
-            feed
-          );
+          if (pinFor('parent', user.id) !== token) throw new Error('SESSION_CHANGED');
+          setNotifications(current => JSON.stringify(current) === JSON.stringify(feed) ? current : feed);
         } catch (
           loadError: any
         ) {
@@ -618,22 +572,7 @@ export default function ParentNotificationsScreen({
       ]
     );
 
-  const latestLoad45=React.useRef(load);
-  latestLoad45.current=load;
-  useVisibleInbox(React.useCallback(()=>{
-    let live=true,active=false,queued=false;
-    async function refresh(){
-      if(!live||InboxState.currentState==='background')return;
-      if(active){queued=true;return}
-      active=true;
-      try{await latestLoad45.current(false)}finally{active=false;if(queued&&live){queued=false;void refresh()}}
-    }
-    void refresh();
-    const timer=setInterval(refresh,45000);
-    const focus=InboxState.addEventListener('change',s=>{if(s==='active')void refresh()});
-    const push=Incoming45.addNotificationReceivedListener(()=>void refresh());
-    return ()=>{live=false;clearInterval(timer);focus.remove();push.remove()};
-  },[user?.id,user?.school_id]));
+  const load = useLiveInboxRefresh(fetchInbox, user?.id ? `${user.id}:${user.school_id ?? ''}` : '');
 
   useEffect(() => {
     if (!user?.id) {
@@ -645,7 +584,7 @@ export default function ParentNotificationsScreen({
         user.id,
         studentIds,
         () => {
-          void load(true);
+          void load(false);
         }
       );
 
@@ -696,6 +635,9 @@ export default function ParentNotificationsScreen({
       ]
     );
 
+  const [renderLimit, setRenderLimit] = useState(30);
+  useEffect(() => { setRenderLimit(30); }, [selectedFilter]);
+
   const grouped =
     useMemo(
       () => {
@@ -707,7 +649,7 @@ export default function ParentNotificationsScreen({
 
         for (
           const item of
-          filtered
+          filtered.slice(0, renderLimit)
         ) {
           const key =
             groupLabel(
@@ -737,6 +679,7 @@ export default function ParentNotificationsScreen({
       [
         filtered,
         isRTL,
+        renderLimit,
       ]
     );
 
@@ -1573,6 +1516,15 @@ export default function ParentNotificationsScreen({
               </View>
             )
           )
+        )}
+
+        {filtered.length > renderLimit && (
+          <Pressable accessibilityRole="button" onPress={() => setRenderLimit(n => n + 30)}
+            style={{ paddingVertical: 16, paddingHorizontal: 20, alignItems: 'center' }}>
+            <Text style={{ color: theme.colors.text, fontWeight: '600' }}>
+              {isRTL ? 'عرض المزيد من الإشعارات' : 'Show more notifications'}
+            </Text>
+          </Pressable>
         )}
 
         <View

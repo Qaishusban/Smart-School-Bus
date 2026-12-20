@@ -3,6 +3,7 @@ import 'react-native-gesture-handler';
 import React, { useEffect } from 'react';
 import * as Notifications from "expo-notifications";
 import { AppState, StatusBar } from 'react-native';
+import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AuthProvider } from './src/contexts/AuthContext';
@@ -21,6 +22,8 @@ import {
 } from './src/services/pushNotificationService';
 
 configurePushNotificationPresentation();
+// Retain native branded splash until the React welcome image has loaded.
+void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function PushBootstrap() {
   const { user,loading } = useAuth();
@@ -96,6 +99,7 @@ function PushBootstrap() {
 function AppContent() {
   const [welcome,setWelcome]=React.useState(true);
   const done=React.useCallback(()=>setWelcome(false),[]);
+  const revealWelcome=React.useCallback(()=>{ void SplashScreen.hideAsync().catch(()=>{}); },[]);
   const { isDark, theme } = useAppTheme();
 
   return (
@@ -108,9 +112,9 @@ function AppContent() {
       <AuthProvider>
         <PushBootstrap />
 
-        {welcome?<Welcome45 done={done}/>:<AppUpdateGate>
+        <AppUpdateGate welcome={welcome ? <Welcome45 done={done} ready={revealWelcome}/> : null}>
           <RootNavigator />
-        </AppUpdateGate>}
+        </AppUpdateGate>
       </AuthProvider>
     </>
   );
@@ -118,7 +122,7 @@ function AppContent() {
 
 export default function App() {
   return (
-    <SafeAreaProvider>
+    <SafeAreaProvider style={{flex:1,backgroundColor:'#092e44'}}>
       <ThemeProvider>
         <LanguageProvider>
           <AppContent />

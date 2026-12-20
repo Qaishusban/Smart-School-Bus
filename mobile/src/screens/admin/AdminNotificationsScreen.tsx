@@ -1,6 +1,4 @@
-import {useFocusEffect as useVisibleInbox} from '@react-navigation/native';
-import {AppState as InboxState} from 'react-native';
-import * as Incoming45 from 'expo-notifications';
+import { useLiveInboxRefresh } from '../../hooks/useLiveInboxRefresh';
 import {useRoute as useNoticeRoute} from '@react-navigation/native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -135,11 +133,12 @@ export default function AdminNotificationsScreen() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const schoolId = user?.school_id ?? null;
 
-  const load = useCallback(async (manual = false) => {
+  const fetchInbox = useCallback(async (manual = false) => {
     if (!schoolId) {
       setRows([]);
       setRequests(new Map());
@@ -147,7 +146,7 @@ export default function AdminNotificationsScreen() {
       return;
     }
 
-    manual ? setRefreshing(true) : setLoading(true);
+    if (manual) setRefreshing(true);
 
     try {
       const [notificationResult, requestResult] = await Promise.all([
@@ -189,8 +188,9 @@ export default function AdminNotificationsScreen() {
         return true;
       });
 
-      setRequests(requestMap);
-      setRows(deduped);
+      setLoadFailed(false);
+      setRequests(current => JSON.stringify(Array.from(current)) === JSON.stringify(Array.from(requestMap)) ? current : requestMap);
+      setRows(current => JSON.stringify(current) === JSON.stringify(deduped) ? current : deduped);
 
       setSelected((current) => {
         if (!current) return null;
@@ -198,29 +198,15 @@ export default function AdminNotificationsScreen() {
         return deduped.find((row) => row.id === current.id || (id && requestId(row) === id)) ?? null;
       });
     } catch (error: any) {
-      Alert.alert(isRTL ? 'خطأ' : 'Error', String(error?.message ?? error));
+      setLoadFailed(true);
+      console.log('Admin notifications refresh:', error);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
   }, [schoolId, isRTL]);
 
-  const latestLoad45=React.useRef(load);
-  latestLoad45.current=load;
-  useVisibleInbox(React.useCallback(()=>{
-    let live=true,active=false,queued=false;
-    async function refresh(){
-      if(!live||InboxState.currentState==='background')return;
-      if(active){queued=true;return}
-      active=true;
-      try{await latestLoad45.current(false)}finally{active=false;if(queued&&live){queued=false;void refresh()}}
-    }
-    void refresh();
-    const timer=setInterval(refresh,45000);
-    const focus=InboxState.addEventListener('change',s=>{if(s==='active')void refresh()});
-    const push=Incoming45.addNotificationReceivedListener(()=>void refresh());
-    return ()=>{live=false;clearInterval(timer);focus.remove();push.remove()};
-  },[user?.id,user?.school_id]));
+  const load = useLiveInboxRefresh(fetchInbox, user?.id ? `${user.id}:${user.school_id ?? ''}` : '');
 
   useEffect(() => {
     if (!schoolId) return;
@@ -373,6 +359,9 @@ export default function AdminNotificationsScreen() {
         {(filter !== 'all' || fromDate || toDate) && <Text style={[styles.filterSummary, { color: theme.colors.textSecondary, textAlign }]}>{filter !== 'all' ? (isRTL ? 'فلتر مفعّل' : 'Filtered') : ''}{fromDate || toDate ? `  ${fromDate || '…'} → ${toDate || '…'}` : ''}</Text>}
       </View>
 
+      {loadFailed && <Pressable accessibilityRole="button" onPress={() => void load(true)} style={{ padding: 14 }}>
+        <Text style={{ color: theme.colors.text }}>{isRTL ? 'تعذر تحديث الإشعارات. اضغط لإعادة المحاولة.' : 'Unable to refresh alerts. Tap to retry.'}</Text>
+      </Pressable>}
       <FlatList
         data={visible}
         keyExtractor={(item) => item.id}

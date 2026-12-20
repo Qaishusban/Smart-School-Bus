@@ -1,3 +1,4 @@
+import AppUpdateCheck from '../../components/AppUpdateCheck';
 import PushCheck from '../../components/PushCheck';
 
 import React, {
@@ -1540,6 +1541,7 @@ export default function DriverSettingsScreen() {
           Smart School Bus
         </Text>
 
+      <AppUpdateCheck/>
       <PushCheck/>
       </ScrollView>
 
