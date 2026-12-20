@@ -9,6 +9,17 @@ export default function SchoolControls({school,ar}:{school:string;ar:boolean}){
  const {theme:{colors:c}}=useAppTheme(),{user}=useAuth();
  const [policy,set]=useState<any>(),[fuel,show]=useState<boolean>(),[busy,lock]=useState(false);
  const t=(a:string,e:string)=>ar?a:e;
+ const [options,O]=useState<any>(null);
+ async function options46(id?:string|null,value?:boolean){
+  const {data,error}=await supabase.rpc('sb_admin_driver_options46',{p_school_id:school,p_driver_id:id??null,p_enabled:value??null});
+  if(error||!data)throw Error();
+  return data;
+ }
+ useEffect(()=>{let live=true;O(null);void options46().then(x=>{if(live)O(x)}).catch(()=>{});return ()=>{live=false}},[school,user?.id]);
+ const control=(id:string|null,name:string,enabled:boolean)=><View key={id??'group'} style={{flexDirection:ar?'row-reverse':'row',alignItems:'center',padding:12,gap:12,backgroundColor:c.surface,borderRadius:15}}>
+  <Text style={{flex:1,color:c.text,fontWeight:'700',textAlign:ar?'right':'left'}}>{name}</Text>
+  <Switch value={enabled} disabled={busy} onValueChange={async v=>{lock(true);try{O(await options46(id,v))}catch{Alert.alert(t('تعذر حفظ الإعداد','Could not save setting'))}finally{lock(false)}}}/>
+ </View>;
  const params={p_school_id:school};
  useEffect(()=>{
   let live=true;
@@ -40,5 +51,8 @@ export default function SchoolControls({school,ar}:{school:string;ar:boolean}){
    }}])}/>
   </View>
  }
- return <View style={{gap:10}}>{policy&&option(t('الموافقة التلقائية على طلبات الأهل','Auto-approve parent requests'),t('للطلبات الجديدة المؤهلة فقط. عند الإيقاف تنتظر مراجعة الإدارة.','Eligible new requests only. Turn off for manual review.'),policy.approval_mode==='automatic')}{fuel!==undefined&&option(t('عرض الوقود للسائق','Driver fuel summary'),t('يظهر لكل سائق ملخّص مسافته وتكلفته فقط.','Each driver sees only their own mileage and costs.'),fuel,true)}</View>
+ return <View style={{gap:10}}>
+ {typeof options?.group_dropoff==='boolean'&&control(null,t('السماح بتأكيد جماعي بعد نزول الجميع في المدرسة. عند الإيقاف يلزم تأكيد كل طالب.','Allow one explicit check at school after everyone gets off. Off requires individual confirmations.'),options.group_dropoff)}
+ {fuel===true&&!!options?.drivers?.length&&<><Text style={{color:c.text,fontWeight:'800'}}>{t('عرض المسافة والوقود حسب السائق','Mileage and fuel by driver')}</Text>{options.drivers.map((d:any)=>control(d.id,d.name,d.enabled))}</>}
+ {policy&&option(t('الموافقة التلقائية على طلبات الأهل','Auto-approve parent requests'),t('للطلبات الجديدة المؤهلة فقط. عند الإيقاف تنتظر مراجعة الإدارة.','Eligible new requests only. Turn off for manual review.'),policy.approval_mode==='automatic')}{fuel!==undefined&&option(t('عرض الوقود للسائق','Driver fuel summary'),t('يظهر لكل سائق ملخّص مسافته وتكلفته فقط.','Each driver sees only their own mileage and costs.'),fuel,true)}</View>
 }

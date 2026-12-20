@@ -702,12 +702,7 @@ export async function getDriverDashboard(
   }
 
   const session=pinFor('driver',driverId);
-  const driver =
-    await getDriverProfile(
-      driverId
-    );
-
-  const cfg=await driverRpc('driver_round_configuration_v2',{},driverId);
+  const [driver,cfg]=await Promise.all([getDriverProfile(driverId),driverRpc('driver_round_configuration_v2',{},driverId)]);
   if(cfg.driver_id!==driverId||(schoolId&&cfg.school_id!==schoolId))throw Error('ROUND_CONTEXT_CHANGED');
   const act=cfg.active_round;
   const opts=cfg.options??await driverRpc('driver_round_options_v2',{},driverId);
@@ -728,74 +723,24 @@ export async function getDriverDashboard(
   const expected=active?.route_id??next?.route_id;
   const selected=expected?options.find(x=>x.route_id===expected)??{route_id:expected}:options[0];
   const route=selected?{...selected,id:selected.route_id,name:selected.route_name,school_id:cfg.school_id}:null;
-  if(bus){
-    const detail=await getOne('buses','id',bus.id);
-    if(detail?.school_id===cfg.school_id&&detail?.id===bus.id)Object.assign(bus,detail);
-  }
-  if(route){
-    const detail=await getOne('routes','id',route.id);
-    if(detail?.school_id===cfg.school_id&&detail?.id===route.id)Object.assign(route,detail);
-  }
-  const [
-    school,
-    teacher,
-  ] =
-    await Promise.all([
-      getDriverSchool(
-        driver,
-        bus,
-        route,
-        cfg.school_id
-      ),
-
-      getRouteTeacher(
-        route
-      ),
-    ]);
-
-  const routeStudents =
-    route?.id
-      ? await getRouteStudents(
-          route.id
-        )
-      : [];
-
-  const students =
-    await getStudents(
-      routeStudents
-    );
-
-  const [
-    latestLocation,
-    latestTrackingPoint,
-    latestAttendance,
-    activeTrip,
-  ] =
-    await Promise.all([
-      bus?.id
-        ? getLatestLocation(
-            bus.id
-          )
-        : Promise.resolve(
-            null
-          ),
-
-      bus?.id
-        ? getLatestTrackingPoint(
-            bus.id
-          )
-        : Promise.resolve(
-            null
-          ),
-
-      getLatestAttendanceForStudents(
-        students
-      ),
-
-      Promise.resolve(act.trip?.event??null),
-    ]);
-
-  if(pinFor('driver',driverId)!==session)throw Error('SESSION_CHANGED');
+  const [details,routeInfo]=await Promise.all([
+    bus?getOne('buses','id',bus.id):null,
+    route?getOne('routes','id',route.id):null
+  ]);
+  if(bus&&details?.school_id===cfg.school_id&&details?.id===bus.id)Object.assign(bus,details);
+  if(route&&routeInfo?.school_id===cfg.school_id&&routeInfo?.id===route.id)Object.assign(route,routeInfo);
+  const [school,teacher,latestLocation,latestTrackingPoint,studentData]=await Promise.all([
+    getDriverSchool(driver,bus,route,cfg.school_id),getRouteTeacher(route),
+    bus?.id?getLatestLocation(bus.id):null,bus?.id?getLatestTrackingPoint(bus.id):null,
+    (async()=>{
+      const routeStudents=route?.id?await getRouteStudents(route.id):[];
+      const students=await getStudents(routeStudents);
+      return {students,routeStudents,latestAttendance:await getLatestAttendanceForStudents(students)};
+    })()
+  ]);
+  const {students,routeStudents,latestAttendance}=studentData;
+  const activeTrip=act.trip?.event??null;
+  if(session!==pinFor('driver',driverId))throw Error('SESSION_CHANGED');
   return {
     driver,
     school,

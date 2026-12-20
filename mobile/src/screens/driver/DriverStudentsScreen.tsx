@@ -1920,6 +1920,7 @@ const schoolLogo =
     );
   }
 
+  if(history45&&driverId)return <History45 id={driverId} school={schoolName} open={history45} close={()=>show45(false)}/>;
   return (
     <SafeAreaView
       edges={[
@@ -1934,6 +1935,12 @@ const schoolLogo =
         },
       ]}
     >
+      {driverId&&<>
+            <Pressable ref={anchor('history46')} accessibilityRole="button" onPress={()=>{show45(true)}} style={{backgroundColor:'#073b55',borderRadius:15,padding:10,marginHorizontal:14,marginVertical:5}}>
+             <Text style={{color:'#ffca39',fontWeight:'900',textAlign}}>{isRTL?'سجل حركة الطلاب · الاستلام والتوصيل':'History by date, shift and student'}</Text>
+             <Text style={{color:'white',textAlign,marginTop:4}}>{isRTL?'من تاريخ إلى تاريخ · صباحي ومسائي · Excel و PDF':'Date range · AM / PM · Excel & PDF'}</Text>
+            </Pressable>
+      </>}
       <View
         style={[
           styles.hero,
@@ -2978,7 +2985,7 @@ const schoolLogo =
         </View>
       </Modal>
 
-      {driverId&&<History45 id={driverId} school={schoolName} open={history45} close={()=>show45(false)}/>}
+
       <Modal
         visible={
           exportVisible
@@ -3009,10 +3016,7 @@ const schoolLogo =
               },
             ]}
           >
-            <Pressable accessibilityRole="button" onPress={()=>{setExportVisible(false);setTimeout(()=>show45(true),380)}} style={{backgroundColor:'#073b55',borderRadius:15,padding:14,marginBottom:8}}>
-             <Text style={{color:'#ffca39',fontWeight:'900',textAlign}}>{isRTL?'تقرير الحركات حسب الفترة والطالب':'History by date, shift and student'}</Text>
-             <Text style={{color:'white',textAlign,marginTop:4}}>{isRTL?'من تاريخ إلى تاريخ · صباحي ومسائي · Excel و PDF':'Date range · AM / PM · Excel & PDF'}</Text>
-            </Pressable>
+
             <View
               style={[
                 styles.modalHeader,

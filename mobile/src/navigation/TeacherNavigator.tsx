@@ -130,7 +130,7 @@ function TeacherTabs() {
               : focused ? 'settings' : 'settings-outline';
 
           return (
-            <TourView collapsable={false} ref={anchor(route.name)}><Ionicons
+            <TourView collapsable={false} ref={anchor('tab-'+route.name)}><Ionicons
               name={icon}
               size={responsiveTabs.isLandscape
                 ? (focused ? 22 : 21)

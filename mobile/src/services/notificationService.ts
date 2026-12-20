@@ -1,3 +1,5 @@
+import {pinFor} from './liveSession';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
 
 export type DriverNotificationItem = {
@@ -558,84 +560,14 @@ export async function getDriverNotifications(
   /* Normal bus notifications                                                 */
   /* ------------------------------------------------------------------------ */
 
-  let query =
-    supabase
-      .from(
-        'bus_notifications'
-      )
-      .select('*')
-      .eq(
-        'driver_id',
-        driverId
-      );
-
-  if (schoolId) {
-    query =
-      query.eq(
-        'school_id',
-        schoolId
-      );
-  }
-
-  if (busId) {
-    query =
-      query.eq(
-        'bus_id',
-        busId
-      );
-  }
-
-  /*
-   * لا نفرض route_id على bus_notifications
-   * لأن بعض التنبيهات العامة للسائق قد تكون
-   * route_id = null.
-   *
-   * لكن نستخدم routeId لتحديد تعليمات أولياء
-   * الأمور الخاصة بمسار هذا السائق.
-   */
-
-  const [
-    busResult,
-    instructionRows,
-  ] =
-    await Promise.all([
-      query
-        .order(
-          'created_at',
-          {
-            ascending:
-              false,
-          }
-        )
-        .limit(
-          limit
-        ),
-
-      getParentInstructionNotifications(
-        {
-          driverId,
-          schoolId,
-          busId,
-          routeId,
-        }
-      ),
-    ]);
-
-  if (
-    busResult.error
-  ) {
-    console.log(
-      '[notifications] driver list:',
-      busResult.error
-    );
-
-    throw busResult.error;
-  }
-
-  /* ------------------------------------------------------------------------ */
-  /* Merge                                                                    */
-  /* ------------------------------------------------------------------------ */
-
+  const session=pinFor('driver',driverId);
+  const [busResult,instructionRows,read]=await Promise.all([
+    supabase.rpc('sb_driver_inbox_v1',{p_token:session,p_limit:Math.min(200,limit)}),
+    getParentInstructionNotifications({driverId,schoolId,busId,routeId}).catch(()=>[]),
+    AsyncStorage.getItem(readKey(driverId)).catch(()=>null)
+  ]);
+  if(session!==pinFor('driver',driverId)||busResult.error||!Array.isArray(busResult.data))throw Error('INBOX_UNAVAILABLE');
+  const local=new Set<string>(JSON.parse(read||'[]'));
   const merged: DriverNotificationItem[] =
     [
       ...(
@@ -664,7 +596,7 @@ export async function getDriverNotifications(
       String(
         row.id
       ),
-      row
+      local.has(row.id)?{...row,is_read:true,status:'read'}:row
     );
   }
 
@@ -704,99 +636,15 @@ export async function getDriverNotifications(
 /* Mark one read                                                              */
 /* -------------------------------------------------------------------------- */
 
-export async function markDriverNotificationRead(
-  notificationId: string
-) {
-  if (
-    !notificationId
-  ) {
-    return;
-  }
-
-  /*
-   * هذه Notification افتراضية تم إنشاؤها
-   * من parent_daily_instructions.
-   *
-   * لا نعدل سجل ولي الأمر لأننا لا نفترض
-   * وجود status/is_read في ذلك الجدول.
-   */
-  if (
-    notificationId.startsWith(
-      'instruction:'
-    )
-  ) {
-    return;
-  }
-
-  const {
-    error,
-  } =
-    await supabase
-      .from(
-        'bus_notifications'
-      )
-      .update({
-        status:
-          'read',
-
-        is_read:
-          true,
-      })
-      .eq(
-        'id',
-        notificationId
-      );
-
-  if (error) {
-    console.log(
-      '[notifications] mark read:',
-      error
-    );
-
-    throw error;
-  }
-}
-
-/* -------------------------------------------------------------------------- */
-/* Mark all read                                                              */
-/* -------------------------------------------------------------------------- */
-
-export async function markAllDriverNotificationsRead(
-  driverId: string
-) {
-  if (!driverId) {
-    return;
-  }
-
-  const {
-    error,
-  } =
-    await supabase
-      .from(
-        'bus_notifications'
-      )
-      .update({
-        status:
-          'read',
-
-        is_read:
-          true,
-      })
-      .eq(
-        'driver_id',
-        driverId
-      )
-      .eq(
-        'is_read',
-        false
-      );
-
-  if (error) {
-    console.log(
-      '[notifications] mark all read:',
-      error
-    );
-
-    throw error;
-  }
+const readKey=(id:string)=>'driver.inbox.read.v1.'+id;
+let writes=Promise.resolve();
+export function markDriverNotificationRead(driverId:string,ids:string[]){
+ const session=pinFor('driver',driverId);
+ const key=readKey(driverId);
+ writes=writes.catch(()=>{}).then(async()=>{
+  const saved=JSON.parse(await AsyncStorage.getItem(key)||'[]');
+  if(session!==pinFor('driver',driverId))throw Error('SESSION_CHANGED');
+  await AsyncStorage.setItem(key,JSON.stringify([...new Set([...ids,...saved])].slice(0,1000)));
+ });
+ return writes;
 }

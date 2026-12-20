@@ -45,5 +45,6 @@ export function steps(screen:string,ar:boolean){
  if(/Map|StudentTrack/.test(screen))add(screen,'خريطة المشرف وولي الأمر تنتظر الجولة النشطة. لا تعتمد على موقع قديم عند انقطاع التتبّع.','Family and supervisor maps wait for an active trip. Do not rely on old positions.');
  if(/Settings$/.test(screen))add(screen,'كتم الكل يوقف التنبيهات الشخصية. راجع إذن الإشعارات في إعدادات الهاتف أيضًا.','Mute all silences personal notifications. Also check your phone permissions.');
  if(/Students|Notifications/.test(screen))add(screen,'امسح عبارة البحث وألغِ الفلاتر لإعادة عرض القائمة المتاحة لحسابك.','Clear search and filters to restore all accessible entries.');
+ if(screen==='DriverStudents')add('history46','اختر تاريخ البداية والنهاية ثم اعرض الحركات. يعرض السجل الاستلام والتوصيل كلًّا بوقته، ويمكنك اختيار طالب وتصدير النتائج.','Select dates to see boarding and delivery times. Choose a student and export the filtered events.');
  return items;
 }

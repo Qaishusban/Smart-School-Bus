@@ -2,7 +2,7 @@ import 'react-native-gesture-handler';
 
 import React, { useEffect } from 'react';
 import * as Notifications from "expo-notifications";
-import { AppState, StatusBar } from 'react-native';
+import { AppState, Platform, StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AuthProvider } from './src/contexts/AuthContext';
@@ -94,7 +94,7 @@ function PushBootstrap() {
 }
 
 function AppContent() {
-  const [welcome,setWelcome]=React.useState(true);
+  const [welcome,setWelcome]=React.useState(Platform.OS !== "android");
   const done=React.useCallback(()=>setWelcome(false),[]);
   const { isDark, theme } = useAppTheme();
 
@@ -108,9 +108,10 @@ function AppContent() {
       <AuthProvider>
         <PushBootstrap />
 
-        {welcome?<Welcome45 done={done}/>:<AppUpdateGate>
+        <AppUpdateGate>
           <RootNavigator />
-        </AppUpdateGate>}
+        </AppUpdateGate>
+        {welcome&&<Welcome45 done={done}/>}
       </AuthProvider>
     </>
   );

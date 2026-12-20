@@ -1,3 +1,4 @@
+import BrandLaunch from '../../components/BrandLaunch';
 import FleetDesk from '../../components/FleetDesk';
 import {anchor} from '../../components/PageTour';
 import DriverFuelCard from "../../components/DriverFuelCard";
@@ -331,6 +332,7 @@ export default function DriverHomeScreen({
             });
 
           setData(result);
+          setLoading(false);
 
           const studentIds = (result?.students ?? []).map((student: Record<string, any>) => String(student?.id ?? '')).filter(Boolean);
           if (studentIds.length) {
@@ -739,50 +741,7 @@ export default function DriverHomeScreen({
     );
   };
 
-  if (loading) {
-    return (
-      <SafeAreaView
-        style={[
-          styles.loadingScreen,
-          {
-            backgroundColor:
-              theme.colors.background,
-          },
-        ]}
-      >
-        <View
-          style={
-            styles.loadingLogo
-          }
-        >
-          <Ionicons
-            name="bus"
-            size={38}
-            color="#0A2D44"
-          />
-        </View>
-
-        <ActivityIndicator
-          size="large"
-          color="#F7B83A"
-        />
-
-        <Text
-          style={[
-            styles.loadingText,
-            {
-              color:
-                theme.colors.textSecondary,
-            },
-          ]}
-        >
-          {isRTL
-            ? 'جاري تجهيز لوحة السائق...'
-            : 'Preparing driver dashboard...'}
-        </Text>
-      </SafeAreaView>
-    );
-  }
+  if(loading)return <BrandLaunch/>;
 
   return (
     <SafeAreaView

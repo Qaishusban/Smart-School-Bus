@@ -1,3 +1,5 @@
+import {pinFor} from './liveSession';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
 
 export type ParentNotificationItem = {
@@ -384,17 +386,53 @@ export async function getParentSchoolBroadcasts(
   );
 }
 
+const readKey=(parent:string)=>'round-read-v1:'+parent;
+async function readIds(parent:string): Promise<string[]> {
+  const ids=JSON.parse(await AsyncStorage.getItem(readKey(parent)) || '[]');
+  return Array.isArray(ids)?ids.filter(x=>typeof x==='string'):[];
+}
+let saving=Promise.resolve();
+function rememberRounds(items:ParentNotificationItem[]) {
+  const rounds=items.filter(n=>n.raw.roundInbox && !n.is_read);
+  if(!rounds.length)return Promise.resolve();
+  const parent=rounds[0].parent_id!;
+  const session=pinFor('parent',parent);
+  saving=saving.catch(()=>{}).then(async()=>{
+    const old=await readIds(parent);
+    if(pinFor('parent',parent)!==session||rounds.some(n=>n.parent_id!==parent))throw Error('SESSION_CHANGED');
+    await AsyncStorage.setItem(readKey(parent),JSON.stringify([...new Set([...rounds.map(n=>n.id),...old])].slice(0,500)));
+  });
+  return saving;
+}
+
+async function loadRounds(parent:string,session:string,ar:boolean) {
+  const [response,ids]=await Promise.all([
+    supabase.rpc('sb_parent_round_inbox_v1',{p_token:session,p_limit:100}),readIds(parent)
+  ]);
+  if(response.error?.code==='PGRST202')return [];
+  if(response.error||!Array.isArray(response.data))throw Error(ar?'تعذر تحميل إشعارات الجولات':'Unable to load trip alerts');
+  return response.data.filter(row=>row.parent_id===parent).map(row=>normalizeBusNotification({
+    ...row,roundInbox:true,is_read:ids.includes(row.id),
+    title:ar?row.title_ar||row.title_en:row.title_en||row.title_ar,
+    body:ar?row.body_ar||row.body_en:row.body_en||row.body_ar
+  }));
+}
+
 export async function getParentNotificationsFeed(
   options: {
+    isRTL?:boolean;
     parentId: string;
     studentIds: string[];
     schoolIds: string[];
   }
 ) {
+  const session=pinFor('parent',options.parentId);
   const [
+    rounds,
     bus,
     broadcasts,
   ] = await Promise.all([
+    loadRounds(options.parentId,session,options.isRTL!==false),
     getParentBusNotifications(
       options.parentId,
       options.studentIds
@@ -405,8 +443,11 @@ export async function getParentNotificationsFeed(
     ),
   ]);
 
+  if(session!==pinFor('parent',options.parentId))throw Error('SESSION_CHANGED');
+  const roundIds=new Set(rounds.map(n=>n.id));
   return [
-    ...bus,
+    ...rounds,
+    ...bus.filter(n=>!roundIds.has(n.id)&&(!n.parent_id||n.parent_id===options.parentId)),
     ...broadcasts,
   ].sort(
     (
@@ -426,6 +467,7 @@ export async function markParentNotificationRead(
   notification:
     ParentNotificationItem
 ) {
+  if(notification.raw.roundInbox)return rememberRounds([notification]);
   /*
    * فقط bus_notifications فيها is_read.
    */
@@ -459,8 +501,9 @@ export async function markAllParentNotificationsRead(
   notifications:
     ParentNotificationItem[]
 ) {
+  await rememberRounds(notifications);
   const ids =
-    notifications
+    notifications.filter(n=>!n.raw.roundInbox)
       .filter(
         (item) =>
           item.source ===

@@ -184,7 +184,7 @@ function AdminTabs() {
           }
 
           return (
-            <TourView collapsable={false} ref={anchor(route.name)}><Ionicons
+            <TourView collapsable={false} ref={anchor('tab-'+route.name)}><Ionicons
               name={iconName}
               size={responsiveTabs.isLandscape
                 ? (focused ? 22 : 21)

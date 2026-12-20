@@ -1,4 +1,6 @@
-import {ammanMode,driverWatch} from '../../services/roundSession';
+import {supabase as policyClient} from '../../lib/supabase';
+import {pinFor as driverPin} from '../../services/liveSession';
+import {restore as getRound,driverRpc as saveGroup,ammanMode,driverWatch} from '../../services/roundSession';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import React, {
   useCallback,
@@ -1134,6 +1136,38 @@ export default function DriverMapScreen({
       ]
     );
 
+  const [groupAllowed,allowGroup]=useState(false);
+  useEffect(()=>{
+    let live=true;allowGroup(false);
+    if(driverId&&tripActive&&tripMode==='to_school'){
+     void (async()=>{const token=driverPin('driver',driverId);
+       const {data,error}=await policyClient.rpc('sb_driver_fleet_features_v1',{p_token:token});
+       if(live&&!error&&driverPin('driver',driverId)===token)allowGroup(data?.group_dropoff===true);
+     })().catch(()=>{});
+    }
+    return ()=>{live=false};
+  },[driverId,tripActive,tripMode,activeTab]);
+  async function reviewGroup(){
+   if(!context||!groupAllowed||!pickedStudents.length||savingRef.current||ending)return;
+   const ids=pickedStudents.map(x=>x.student_id);
+   const fail=()=>Alert.alert(isRTL?'حدّث الجولة وتحقق من حالات الطلاب قبل المتابعة':'Refresh the trip and verify statuses before continuing');
+   try{
+    const trip=await getRound(context.driverId,context.busId,context.routeId);
+    if(!trip.active||!trip.round_id||trip.trip.trip_mode!=='to_school')return fail();
+    Alert.alert(isRTL?'هل تحققت من خلو الحافلة؟':'Have you checked the bus is empty?',
+     (isRTL?'أؤكد أن جميع الطلاب نزلوا بأمان في المدرسة · ':'I verified all students got off safely at school · ')+ids.length+'\n'+pickedStudents.map(x=>studentName(x)).join('، '),
+     [{text:isRTL?'إلغاء':'Cancel',style:'cancel'},{text:isRTL?'تأكيد النزول للجميع':'Confirm all',onPress:async()=>{
+      if(savingRef.current||finishing.current)return;
+      savingRef.current=true;setStudentSaving('group');
+      try{
+       const result=await saveGroup('sb_confirm_school_dropoff46',{p_students:ids,p_round_id:trip.round_id,p_checked:true},context.driverId);
+       if(result.count!==ids.length)throw Error();
+       setStudents(current=>current.map(x=>ids.includes(x.student_id)&&isBoarded(x)?{...x,latest_status:'delivered' as const,latest_status_at:new Date().toISOString()}:x));
+       setSelectedStudentId(null);
+      }catch{fail()}finally{savingRef.current=false;setStudentSaving(null)}
+     }}]);
+   }catch{fail()}
+  }
   const deliveredStudents =
     useMemo(
       () =>
@@ -3256,6 +3290,7 @@ export default function DriverMapScreen({
                   false
                 }
               >
+                {activeTab==='picked'&&groupAllowed&&tripActive&&tripMode==='to_school'&&pickedStudents.length>0&&<Pressable accessibilityRole="button" disabled={!!studentSaving||ending} onPress={reviewGroup} style={{backgroundColor:'#075b48',borderRadius:16,padding:15,margin:8}}><Text style={{color:'white',fontWeight:'900',textAlign:'center'}}>{isRTL?'مراجعة نزول الجميع في المدرسة':'Review all school drop-offs'} · {pickedStudents.length}</Text></Pressable>}
                 {activeTab==='picked'&&pickedStudents.length>0&&<Text style={{color:theme.colors.text,textAlign,margin:8,fontWeight:'700'}}>{isRTL?'بعد النزول الآمن، أكّد تسليم كل طالب ثم أنهِ الجولة.':'Confirm each safe drop-off before ending the trip.'}</Text>}
                 {visibleList.map(
                   (

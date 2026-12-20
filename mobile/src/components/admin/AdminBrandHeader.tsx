@@ -1,3 +1,4 @@
+import Banner45 from '../Banner45';
 import React from 'react';
 import {
   Image,
@@ -36,121 +37,14 @@ export default function AdminBrandHeader({
   const { theme } = useAppTheme();
   const { isRTL, direction, textAlign } = useLanguage();
 
-  return (
-    <View
-      style={[
-        styles.wrap,
-        {
-          backgroundColor: theme.colors.surface,
-          borderColor: theme.colors.border,
-        },
-        compact && styles.compact,
-      ]}
-    >
-      <View
-        style={[
-          styles.brandRow,
-          {
-            flexDirection: direction,
-          },
-        ]}
-      >
-        {!!onBack && (
-          <Pressable
-            onPress={onBack}
-            hitSlop={10}
-            style={[
-              styles.back,
-              {
-                backgroundColor: theme.colors.surface2,
-                borderColor: theme.colors.border,
-              },
-            ]}
-          >
-            <Ionicons
-              name={isRTL ? 'chevron-forward' : 'chevron-back'}
-              size={21}
-              color={theme.colors.text}
-            />
-          </Pressable>
-        )}
-
-        <View style={styles.systemLogoBox}>
-          <Image source={SYSTEM_LOGO} style={styles.systemLogo} resizeMode="contain" />
-        </View>
-
-        <View style={styles.copy}>
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.title,
-              {
-                color: theme.colors.text,
-                textAlign,
-              },
-            ]}
-          >
-            {title}
-          </Text>
-
-          {!!subtitle && (
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.subtitle,
-                {
-                  color: theme.colors.textSecondary,
-                  textAlign,
-                },
-              ]}
-            >
-              {subtitle}
-            </Text>
-          )}
-        </View>
-
-        {!!schoolName && (
-          <View
-            style={[
-              styles.schoolBrand,
-              {
-                flexDirection: direction,
-                backgroundColor: theme.colors.surface2,
-                borderColor: theme.colors.border,
-              },
-            ]}
-          >
-            <View style={styles.schoolLogoBox}>
-              {schoolLogoUrl ? (
-                <Image
-                  source={{ uri: schoolLogoUrl }}
-                  style={styles.schoolLogo}
-                  resizeMode="contain"
-                />
-              ) : (
-                <Ionicons name="school" size={18} color="#0A2D44" />
-              )}
-            </View>
-
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.schoolName,
-                {
-                  color: theme.colors.text,
-                  textAlign,
-                },
-              ]}
-            >
-              {schoolName}
-            </Text>
-          </View>
-        )}
-
-        {right}
-      </View>
-    </View>
-  );
+  const icon=/طالب|طلاب|student/i.test(title)?'people':/سنوات|year|تقويم/i.test(title)?'calendar':/باص|حافل|bus/i.test(title)?'bus':/report|تقارير/i.test(title)?'document-text':/مسار|route/i.test(title)?'map':/إعداد|settings/i.test(title)?'settings':'school';
+  return <View style={{gap:6,paddingHorizontal:12}}>
+   <Banner45 title={title} icon={icon} back={onBack}/>
+   {(!!right||!!subtitle||!!schoolName)&&<View style={{flexDirection:direction,alignItems:'center',gap:8}}>
+    {schoolLogoUrl&&<Image source={{uri:schoolLogoUrl}} style={{width:32,height:32,borderRadius:10}}/>}
+    <Text style={{flex:1,textAlign,color:theme.colors.textSecondary}}>{[schoolName,subtitle].filter(Boolean).join(' · ')}</Text>{right}
+   </View>}
+  </View>;
 }
 
 const styles = StyleSheet.create({

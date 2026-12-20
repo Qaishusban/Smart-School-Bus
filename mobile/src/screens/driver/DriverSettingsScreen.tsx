@@ -1,3 +1,5 @@
+import {useNavigation as useTabs46} from '@react-navigation/native';
+import Banner45 from '../../components/Banner45';
 import PushCheck from '../../components/PushCheck';
 
 import React, {
@@ -292,6 +294,7 @@ async function loadDriverBus(driverId?: string | null) {
 export default function DriverSettingsScreen() {
   const { user, signOut } = useAuth();
 
+  const tabs46=useTabs46<any>();
   const {
     language,
     setLanguage,
@@ -817,59 +820,7 @@ export default function DriverSettingsScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* ================= HEADER ================= */}
-
-        <View
-          style={[
-            styles.titleRow,
-            {
-              flexDirection: direction,
-            },
-          ]}
-        >
-          <View style={{ flex: 1 }}>
-            <Text
-              style={[
-                styles.pageEyebrow,
-                {
-                  color: theme.colors.textSecondary,
-                  textAlign,
-                },
-              ]}
-            >
-              {isRTL ? 'حساب السائق' : 'Driver Account'}
-            </Text>
-
-            <Text
-              style={[
-                styles.pageTitle,
-                {
-                  color: theme.colors.text,
-                  textAlign,
-                },
-              ]}
-            >
-              {isRTL ? 'الإعدادات' : 'Settings'}
-            </Text>
-          </View>
-
-          <View
-            style={[
-              styles.titleIcon,
-              {
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.border,
-              },
-            ]}
-          >
-            <Ionicons
-              name="settings-outline"
-              size={25}
-              color="#0A2D44"
-            />
-          </View>
-        </View>
-
+        <Banner45 title={isRTL?'إعدادات السائق':'Driver settings'} icon="settings" back={()=>tabs46.navigate('DriverHome')}/>
         {/* ================= PROFILE ================= */}
 
         <View style={styles.profileCard}>

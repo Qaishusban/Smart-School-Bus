@@ -575,6 +575,7 @@ export default function ParentNotificationsScreen({
           const feed =
             await getParentNotificationsFeed(
               {
+                isRTL,
                 parentId:
                   user.id,
 

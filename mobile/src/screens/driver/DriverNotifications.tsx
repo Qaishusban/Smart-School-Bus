@@ -1,4 +1,5 @@
-import {useFocusEffect as useVisibleInbox} from '@react-navigation/native';
+import Banner45 from '../../components/Banner45';
+import {useNavigation,useFocusEffect as useVisibleInbox} from '@react-navigation/native';
 import {AppState as InboxState} from 'react-native';
 import * as Incoming45 from 'expo-notifications';
 import {useRoute as useNoticeRoute} from '@react-navigation/native';
@@ -20,7 +21,7 @@ import {
   DriverNotificationItem,
   getDriverNotifications,
   isDriverNotificationUnread,
-  markAllDriverNotificationsRead,
+
   markDriverNotificationRead,
   normalizeDriverNotificationType,
 } from '../../services/notificationService';
@@ -136,6 +137,7 @@ export default function DriverNotifications() {
   const [refreshing, setRefreshing] = useState(false);
 
   const [failed,setFailed]=useState(false);
+  const nav=useNavigation<any>();
   const driverId = user?.id ?? null;
 
   const load = useCallback(async (spinner = true) => {
@@ -203,7 +205,7 @@ export default function DriverNotifications() {
     setSelected(item);
     if (!isDriverNotificationUnread(item)) return;
     try {
-      await markDriverNotificationRead(item.id);
+      if(!driverId)return;await markDriverNotificationRead(driverId,[item.id]);
       setNotifications((current) => current.map((x) => x.id === item.id ? { ...x, status: 'read' } : x));
     } catch {}
   }
@@ -211,7 +213,7 @@ export default function DriverNotifications() {
   async function markAll() {
     if (!driverId || !counts.unread) return;
     try {
-      await markAllDriverNotificationsRead(driverId);
+      await markDriverNotificationRead(driverId,notifications.map(n=>n.id));
       setNotifications((current) => current.map((x) => ({ ...x, status: 'read' })));
     } catch (error: any) {
       Alert.alert(isRTL ? 'تعذر تحديث التنبيهات' : 'Unable to Update Alerts', String(error?.message ?? error));
@@ -240,12 +242,8 @@ export default function DriverNotifications() {
 
   return (
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: theme.colors.background }]}>
-      <View style={[styles.header, { flexDirection: direction }]}>
-        <View style={styles.logo}><Ionicons name="notifications" size={24} color="#082338" /></View>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.title, { color: theme.colors.text, textAlign }]}>{isRTL ? 'تنبيهات السائق' : 'Driver Alerts'}</Text>
-          <Text style={[styles.sub, { textAlign }]}>{isRTL ? 'متابعة الرحلة والطلاب وطلبات الأهالي المعتمدة' : 'Trips, students and parent request outcomes'}</Text>
-        </View>
+      <Banner45 title={isRTL?'تنبيهات السائق':'Driver alerts'} icon="notifications" back={()=>nav.navigate('DriverHome')}/>
+      <View style={{alignItems:'flex-end'}}>
         {!!counts.unread && <Pressable style={styles.readAll} onPress={() => void markAll()}><Ionicons name="checkmark-done" size={20} color="#082338" /></Pressable>}
       </View>
 
