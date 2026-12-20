@@ -1,0 +1,7 @@
+name: Android internal testing
+jobs:
+  play_internal:
+    type: submit
+    params:
+      build_id: b398d5bf-a09d-4b71-b95d-464e37c34bde
+      profile: qa_internal
