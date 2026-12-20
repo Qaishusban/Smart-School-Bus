@@ -803,7 +803,7 @@ export default function DriverMapScreen({
           DriverTripMode,
         since:
           string | null,
-        assignedBus: string | null = busId ?? null
+        assignedBus: string | null
       ) => {
         const rows =
           await getDriverRouteStudents(
@@ -838,9 +838,7 @@ export default function DriverMapScreen({
         setStudents(mergedRows);
         return mergedRows;
       },
-      [
-        busId,
-      ]
+      []
     );
 
   const load =
@@ -923,23 +921,6 @@ export default function DriverMapScreen({
             );
           }
 
-          const permission =
-            await requestDriverLocationPermission();
-
-          if (
-            permission.granted
-          ) {
-            const location =
-              await getCurrentDriverLocation();
-
-            if (
-              location
-            ) {
-              setCurrentLocation(
-                location
-              );
-            }
-          }
         } catch (error) {
           console.log(
             'DriverMap load:',
@@ -966,6 +947,25 @@ export default function DriverMapScreen({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // GPS acquisition can take several seconds on a cold device. It is not
+  // a prerequisite for reading the dashboard, active trip or roster.
+  useEffect(() => {
+    if (!driverId) return;
+    let live = true;
+    void (async () => {
+      try {
+        const permission = await requestDriverLocationPermission();
+        if (!live || !permission.granted) return;
+        const location = await getCurrentDriverLocation();
+        // Never overwrite a newer point supplied by the live trip watcher.
+        if (live && location) setCurrentLocation(current => current ?? location);
+      } catch (error) {
+        console.log('DriverMap initial location:', error);
+      }
+    })();
+    return () => { live = false; };
+  }, [driverId]);
 
   useEffect(() => {
     const timer =
@@ -1840,7 +1840,7 @@ export default function DriverMapScreen({
       const actualMode=event?.round_direction??currentMode;
       setTripMode(actualMode);
       try {
-        await loadStudents(routeId, actualMode, startedAt);
+        await loadStudents(routeId, actualMode, startedAt, busId ?? null);
       } catch {
         Alert.alert(
           isRTL ? 'بدأت الرحلة' : 'Trip started',

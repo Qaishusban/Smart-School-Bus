@@ -153,15 +153,15 @@ export default function RootNavigator() {
         </Stack.Navigator>
       ) : user.role ===
         'parent' ? (
-        <ParentNavigator />
+        <ParentNavigator key={`${user.role}:${user.id}:${user.school_id ?? ''}`} />
       ) : user.role ===
         'teacher' ? (
-        <TeacherNavigator />
+        <TeacherNavigator key={`${user.role}:${user.id}:${user.school_id ?? ''}`} />
       ) : user.role ===
         'driver' ? (
-        <DriverNavigator />
+        <DriverNavigator key={`${user.role}:${user.id}:${user.school_id ?? ''}`} />
       ) : (
-        <AdminNavigator />
+        <AdminNavigator key={`${user.role}:${user.id}:${user.school_id ?? ''}`} />
       )}
     </NavigationContainer>
     {user&&screen&&/^(Admin|Parent|Teacher|Driver|StudentTrack)/.test(screen)&&<PageTour key={user.role+user.id+screen} account={user.role+'.'+user.id} screen={screen}/>}

@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { pinFor } from './liveSession';
 
 export type ParentNotificationItem = {
   id: string;
@@ -147,82 +148,46 @@ function normalizeBroadcast(
   };
 }
 
+// Inbox only needs the scoped child IDs, not attendance, tracking rounds,
+// locations, teachers, drivers or vehicles. The same authenticated dashboard
+// RPC used by the tracking service validates the parent and school.
+export async function getParentNotificationScope(parentId: string) {
+  const token = pinFor('parent', parentId);
+  const { data, error } = await supabase.rpc('parent_dashboard', { p_token: token });
+  if (error) throw error;
+  if (pinFor('parent', parentId) !== token || !data?.ok ||
+      data.parent?.id !== parentId || !data.parent.school_id ||
+      data.parent.is_active === false || data.parent.can_login === false ||
+      !Array.isArray(data.students)) {
+    throw new Error('Invalid parent session');
+  }
+  const schoolId = String(data.parent.school_id);
+  const studentIds = Array.from(new Set<string>(data.students
+    .filter((student: any) => student.id && String(student.school_id) === schoolId && student.is_active !== false)
+    .map((student: any) => String(student.id))));
+  return { studentIds, schoolIds: studentIds.length ? [schoolId] : [] };
+}
+
 export async function getParentBusNotifications(
   parentId: string,
   studentIds: string[] = []
 ) {
-  if (!parentId) {
-    return [];
-  }
+  if (!parentId) return [];
 
-  /*
-   * ناخذ إشعارات ولي الأمر مباشرة.
-   */
-  const {
-    data: parentRows,
-    error: parentError,
-  } = await supabase
-    .from('bus_notifications')
-    .select('*')
-    .eq(
-      'parent_id',
-      parentId
-    )
-    .order(
-      'created_at',
-      {
-        ascending: false,
-      }
-    )
-    .limit(100);
-
-  if (parentError) {
-    console.log(
-      '[notifications] parent notifications error:',
-      parentError.message
-    );
-  }
-
-  let studentRows:
-    Record<string, any>[] = [];
-
-  /*
-   * بعض إشعارات الباص تكون مربوطة بالطالب
-   * بدون parent_id.
-   */
-  if (
-    studentIds.length > 0
-  ) {
-    const {
-      data,
-      error,
-    } = await supabase
-      .from(
-        'bus_notifications'
-      )
-      .select('*')
-      .in(
-        'student_id',
-        studentIds
-      )
-      .order(
-        'created_at',
-        {
-          ascending: false,
-        }
-      )
-      .limit(100);
-
-    if (error) {
-      console.log(
-        '[notifications] student notifications error:',
-        error.message
-      );
-    } else {
-      studentRows =
-        data ?? [];
-    }
-  }
+  // The two independent feeds can run together, then keep the same
+  // limits, ordering and de-duplication as the previous implementation.
+  const [parentResult, studentResult] = await Promise.all([
+    supabase.from('bus_notifications').select('*')
+      .eq('parent_id', parentId).order('created_at', { ascending: false }).limit(100),
+    studentIds.length
+      ? supabase.from('bus_notifications').select('*')
+          .in('student_id', studentIds).order('created_at', { ascending: false }).limit(100)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (parentResult.error) throw parentResult.error;
+  if (studentResult.error) throw studentResult.error;
+  const parentRows = parentResult.data ?? [];
+  const studentRows = studentResult.data ?? [];
 
   /*
    * دمج بدون تكرار.

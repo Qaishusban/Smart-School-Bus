@@ -1,6 +1,4 @@
-import {useFocusEffect as useVisibleInbox} from '@react-navigation/native';
-import {AppState as InboxState} from 'react-native';
-import * as Incoming45 from 'expo-notifications';
+import { useLiveInboxRefresh } from '../../hooks/useLiveInboxRefresh';
 import {useRoute as useNoticeRoute} from '@react-navigation/native';
 import {anchor} from '../../components/PageTour';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -138,39 +136,24 @@ export default function DriverNotifications() {
   const [failed,setFailed]=useState(false);
   const driverId = user?.id ?? null;
 
-  const load = useCallback(async (spinner = true) => {
+  const fetchInbox = useCallback(async (manual = false) => {
     if (!user || !driverId) { setLoading(false); return; }
-    if (spinner) setLoading(true);
+    if (manual) setRefreshing(true);
     try {
       const session=pinFor('driver',driverId);
       setFailed(false);
       if(!user.school_id)throw Error('SESSION_CHANGED');
       const rows=await getDriverNotifications({driverId,schoolId:user.school_id,busId:null,routeId:user.route_id??null,limit:200});
-      if(pinFor('driver',driverId)===session)setNotifications(rows);
+      if(pinFor('driver',driverId)===session)setNotifications(current => JSON.stringify(current) === JSON.stringify(rows) ? current : rows);
     } catch {
-      setNotifications([]);setFailed(true);
+      setFailed(true);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
   }, [driverId, user?.school_id, user?.bus_id, user?.bus_number, user?.route_id, isRTL]);
 
-  const latestLoad45=React.useRef(load);
-  latestLoad45.current=load;
-  useVisibleInbox(React.useCallback(()=>{
-    let live=true,active=false,queued=false;
-    async function refresh(){
-      if(!live||InboxState.currentState==='background')return;
-      if(active){queued=true;return}
-      active=true;
-      try{await latestLoad45.current(false)}finally{active=false;if(queued&&live){queued=false;void refresh()}}
-    }
-    void refresh();
-    const timer=setInterval(refresh,45000);
-    const focus=InboxState.addEventListener('change',s=>{if(s==='active')void refresh()});
-    const push=Incoming45.addNotificationReceivedListener(()=>void refresh());
-    return ()=>{live=false;clearInterval(timer);focus.remove();push.remove()};
-  },[user?.id,user?.school_id]));
+  const load = useLiveInboxRefresh(fetchInbox, user?.id ? `${user.id}:${user.school_id ?? ''}` : '');
 
   const counts = useMemo(() => ({
     all: notifications.length,
@@ -267,7 +250,7 @@ export default function DriverNotifications() {
       <FlatList
         data={visible}
         keyExtractor={(item) => item.id}
-        refreshControl={<RefreshControl refreshing={refreshing} tintColor="#F7B83A" onRefresh={() => { setRefreshing(true); void load(false); }} />}
+        refreshControl={<RefreshControl refreshing={refreshing} tintColor="#F7B83A" onRefresh={() => void load(true)} />}
         contentContainerStyle={styles.list}
         renderItem={({ item }) => {
           const meta = tone(item);
