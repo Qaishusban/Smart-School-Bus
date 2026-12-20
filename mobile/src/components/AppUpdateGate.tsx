@@ -36,8 +36,10 @@ const OPTIONAL_UPDATE_SKIP_KEY =
 
 export default function AppUpdateGate({
   children,
+  welcome,
 }: {
   children: ReactNode;
+  welcome?: ReactNode;
 }) {
   const {
     language,
@@ -162,6 +164,7 @@ export default function AppUpdateGate({
       [policy]
     );
 
+  if (welcome) return <>{welcome}</>;
   if (checking)return <BrandLaunch/>;
   const title =
     language === 'ar'

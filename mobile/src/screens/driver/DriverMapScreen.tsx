@@ -565,8 +565,7 @@ export default function DriverMapScreen({
       null
     );
 
-  const autoEndingRef =
-    useRef(false);
+  const schoolEndPromptRef = useRef(false);
 
   const sheetHeight =
     useRef(
@@ -1916,14 +1915,12 @@ export default function DriverMapScreen({
     routeId,
   ]);
 
-  const finishing=useRef(false),autoRetryAt=useRef(0);
-  async function endTrip(options?: {
-    automatic?: boolean;
-  }) {
+  const finishing=useRef(false);
+  async function endTrip() {
     if (
       !context ||
       !tripActive ||
-      ending || finishing.current || (options?.automatic && Date.now()<autoRetryAt.current)
+      ending || finishing.current
     ) {
       return;
     }
@@ -1965,15 +1962,12 @@ export default function DriverMapScreen({
         false
       );
 
-      if (!options?.automatic) {
-        Alert.alert(
+      Alert.alert(
           closed?.already_closed?(isRTL?'لا توجد رحلة نشطة حاليًا':'No active trip remains'):isRTL
             ? 'تم إنهاء الرحلة'
             : 'Trip Ended'
         );
-      }
     } catch (error: any) {
-      autoRetryAt.current=Date.now()+60000;
       const code=String(error?.message??'');
       const onboard=code.includes('STUDENTS_STILL_ON_BUS');
       if(onboard)reviewBoarding();
@@ -1996,88 +1990,27 @@ export default function DriverMapScreen({
   }
 
 
-  /*
-   * Automatic trip completion:
-   *
-   * Morning:
-   *   last required student handled -> navigate to school ->
-   *   end only when the bus physically reaches the school.
-   *
-   * Evening:
-   *   last required student delivered/excused -> end automatically.
-   */
+  // Last student completion must never close the round or stop GPS/mileage.
+  // At the school, offer an explicit driver confirmation once per active trip.
   useEffect(() => {
-    if (
-      !tripActive ||
-      !context ||
-      ending ||
-      autoEndingRef.current ||
-      !students.length
-    ) {
+    if (!tripActive) {
+      schoolEndPromptRef.current = false;
       return;
     }
-
-    if (
-      tripMode === 'to_home' &&
-      allStudentsSettled
-    ) {
-      autoEndingRef.current = true;
-
-      void endTrip({
-        automatic: true,
-      }).finally(() => {
-        autoEndingRef.current = false;
-      });
-
-      return;
-    }
-
-    if (
-      tripMode !== 'to_school' ||
-      !morningStudentsComplete ||
-      !allStudentsSettled ||
-      !currentLocation ||
-      !currentSchoolPoint
-    ) {
-      return;
-    }
-
-    const distanceToSchool =
-      directDistanceMeters(
-        {
-          latitude:
-            currentLocation.latitude,
-          longitude:
-            currentLocation.longitude,
-        },
-        currentSchoolPoint
-      );
-
-    /*
-     * 120m gives GPS a practical arrival radius around the school gate.
-     */
-    if (distanceToSchool > 120) {
-      return;
-    }
-
-    autoEndingRef.current = true;
-
-    void endTrip({
-      automatic: true,
-    }).finally(() => {
-      autoEndingRef.current = false;
-    });
-  }, [
-    context,
-    currentLocation,
-    currentSchoolPoint,
-    ending,
-    allStudentsSettled,
-    morningStudentsComplete,
-    students.length,
-    tripActive,
-    tripMode,
-  ]);
+    if (schoolEndPromptRef.current || ending || !allStudentsSettled ||
+        !currentLocation || !currentSchoolPoint) return;
+    if (directDistanceMeters(currentLocation, currentSchoolPoint) > 120) return;
+    schoolEndPromptRef.current = true;
+    Alert.alert(
+      isRTL ? 'وصلت إلى المدرسة' : 'Arrived at school',
+      isRTL ? 'هل تريد إنهاء الجولة الآن؟ سيستمر تسجيل المسافة إذا تابعت.' :
+        'End the round now? Distance tracking continues if you keep driving.',
+      [
+        { text: isRTL ? 'متابعة الجولة' : 'Keep driving', style: 'cancel' },
+        { text: isRTL ? 'إنهاء الجولة' : 'End round', onPress: confirmEndTrip },
+      ]
+    );
+  }, [tripActive, ending, allStudentsSettled, currentLocation, currentSchoolPoint, isRTL]);
 
   function reviewBoarding(){
     setActiveTab('picked');

@@ -6,7 +6,7 @@ import { createInboxRefreshGate } from './inboxRefreshGate';
 
 // Push is the primary signal. A short, focus-only fallback also refreshes
 // in-app-only events and devices whose push permission is off.
-export const INBOX_FALLBACK_MS = 8000;
+export const INBOX_FALLBACK_MS = 4000;
 
 export function useLiveInboxRefresh(
   fetchInbox: (manual: boolean) => Promise<void>,

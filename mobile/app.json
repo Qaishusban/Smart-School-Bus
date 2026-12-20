@@ -72,9 +72,14 @@
             "resizeMode": "cover"
           },
           "android": {
-            "backgroundColor": "#07131F",
-            "image": "./assets/splash-background.png",
-            "resizeMode": "cover"
+            "backgroundColor": "#092e44",
+            "image": "./assets/smart-school-bus-logo-transparent.png",
+            "resizeMode": "contain",
+            "imageWidth": 180,
+            "dark": {
+              "image": "./assets/smart-school-bus-logo-transparent.png",
+              "backgroundColor": "#092e44"
+            }
           }
         }
       ],

@@ -1,3 +1,4 @@
+import AppUpdateCheck from '../../components/AppUpdateCheck';
 import PushCheck from '../../components/PushCheck';
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -485,6 +486,7 @@ export default function TeacherSettingsScreen() {
           Smart School Bus
         </Text>
 
+      <AppUpdateCheck/>
       <PushCheck/>
       </ScrollView>
 
